@@ -564,7 +564,7 @@ function createNotesList(state) {
   };
 
   state.notes_list.forEach(({ tile, content }) => {
-    addNote(worldList, `Tile ${tile.x}, ${tile.y} (zero-based)`, content, tile,
+    addNote(worldList, `Tile ${tile.x}, ${tile.y}`, content, tile,
       `Go to note at tile ${tile.x}, ${tile.y}`);
   });
   Object.entries(state).filter(([name, agent]) => isAgentEntry(name, agent))
@@ -596,7 +596,7 @@ function showWorldNote(index) {
 function showAgentDetails(name, agent) {
   document.getElementById("agent-dialog-name").textContent = agentFilename(name).replaceAll("_", " ");
   document.getElementById("agent-dialog-profile").src = `characters/profile/${agentFilename(name)}.png`;
-  document.getElementById("agent-dialog-tile").textContent = `Tile ${agent.tile.x}, ${agent.tile.y} (zero-based)`;
+  document.getElementById("agent-dialog-tile").textContent = `Tile ${agent.tile.x}, ${agent.tile.y}`;
   document.getElementById("agent-dialog-emoji").textContent = agent.emoji;
   document.getElementById("agent-dialog-action").textContent = agent.action_desc;
   const notes = document.getElementById("agent-dialog-notes");
