@@ -1,19 +1,35 @@
 <!doctype html>
+<!--
+  Page layout for the Ville map workbench. Structure:
+    header.app-header   time-of-day artwork, brand, simulation time, load status
+    .workbench          left pane (Places / Agents) | map | right pane (Layers)
+    footer.status-bar   hovered tile, location details popover, hovered agent/note
+    dialogs             agent profile and notes (native <dialog> elements)
+  Behavior lives in viewer.js, which looks elements up by id/class; styling is
+  in style.css. The `?v=` query strings only bust the browser cache after edits.
+-->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The Ville Map Workbench</title>
     <link rel="stylesheet" href="style.css?v=14" />
+    <!-- Phaser renders the map on a canvas inside #game-container. -->
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.55.2/dist/phaser.min.js"></script>
-    <script src="viewer.js?v=16" defer></script>
+    <!-- defer: runs after the DOM exists, so viewer.js can look up elements. -->
+    <script src="viewer.js?v=17" defer></script>
   </head>
   <body>
     <div class="app-shell">
+      <!-- Header. data-time-of-day (set by updateSimulationTime) selects which
+           landscape group below is shown and recolors the sky in CSS. -->
       <header class="app-header">
+        <!-- Decorative inline SVG: one sun/moon group per period, plus hills that
+             fade out at the edges via the mask. Hidden from assistive tech. -->
         <div class="header-landscape" aria-hidden="true">
         <svg viewBox="0 0 600 70" preserveAspectRatio="xMidYMax meet" focusable="false">
           <defs>
+            <!-- Mask that fades the hills to transparent at the left/right edges. -->
             <linearGradient id="landscape-edge-fade" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0" stop-color="white" stop-opacity="0" />
               <stop offset=".3" stop-color="white" />
@@ -23,10 +39,12 @@
             <mask id="landscape-fade">
               <rect width="600" height="70" fill="url(#landscape-edge-fade)" />
             </mask>
+            <!-- Clips the rising/setting sun so its lower half sits behind the horizon. -->
             <clipPath id="landscape-horizon">
               <rect width="600" height="50" />
             </clipPath>
           </defs>
+          <!-- Time-of-day scenes: CSS shows only the group matching the period. -->
           <g class="landscape-morning">
             <circle cx="300" cy="47" r="13" fill="#e2bb79" opacity=".8" clip-path="url(#landscape-horizon)" />
             <path d="M300 24v-5m-18 10-4-4m40 4 4-4m-47 16h-5m50 0h5" fill="none" stroke="#e2bb79" stroke-width="1.5" stroke-linecap="round" opacity=".55" />
@@ -49,6 +67,8 @@
             </g>
             <path d="M371 10v5m-2.5-2.5h5M228 23v4m-2-2h4" fill="none" stroke="#c7d4ee" stroke-width="1" stroke-linecap="round" opacity=".6" />
           </g>
+          <!-- Hills drawn in front of the sun/moon; the ridge path is just the
+               outline of the near hills. -->
           <path class="landscape-far-hills" mask="url(#landscape-fade)" d="M0 70V58c38-3 60-19 99-17 42 3 55 15 92 14 42-1 65-14 102-13 39 1 56 13 98 11 47-3 58-19 99-19 47 0 69 17 110 18v18Z" />
           <path class="landscape-near-hills" mask="url(#landscape-fade)" d="M0 70V64c46 0 65-12 110-12 45 0 65 11 106 11 52 0 76-13 124-13 49 0 68 13 117 13 57 0 79-14 143-12v19Z" />
           <path class="landscape-ridge" mask="url(#landscape-fade)" d="M0 64c46 0 65-12 110-12 45 0 65 11 106 11 52 0 76-13 124-13 49 0 68 13 117 13 57 0 79-14 143-12" fill="none" stroke-width="1" />
@@ -67,10 +87,12 @@
           </div>
         </div>
         <div class="header-right">
+          <!-- Filled by updateSimulationTime() from ui-state.json `sys_time`. -->
           <div class="simulation-clock" aria-label="Simulation time">
             <span class="simulation-period">SIMULATION TIME</span>
             <time id="simulation-time">—</time>
           </div>
+          <!-- Load status written by setStatus()/showError(). -->
           <div class="header-meta">
             <span class="live-indicator" aria-hidden="true"></span>
             <span id="status" role="status">Loading map…</span>
@@ -78,7 +100,11 @@
         </div>
       </header>
 
+      <!-- Workbench: three columns (left pane, map, right pane). The
+           `right-collapsed` class starts the Layers pane collapsed; viewer.js
+           toggles it together with the pane's `is-collapsed` class. -->
       <div class="workbench right-collapsed">
+        <!-- Left pane: switches between Places (location tree) and Agents. -->
         <aside class="sidebar location-sidebar" aria-labelledby="navigation-heading">
           <div class="pane-heading">
             <div class="pane-heading-copy">
@@ -93,6 +119,7 @@
             </button>
           </div>
           <div id="navigation-content" class="navigation-content">
+            <!-- Section tabs; viewer.js enableControls() swaps the sections. -->
             <nav class="navigation-switch" aria-label="Navigation section">
               <button id="places-section-button" type="button" aria-pressed="true" aria-controls="places-section">Places</button>
               <button id="agents-section-button" type="button" aria-pressed="false" aria-controls="agents-section">Agents</button>
@@ -106,6 +133,7 @@
                 <input id="location-search" type="search" aria-label="Search places" placeholder="Search places…" autocomplete="off" />
                 <kbd>/</kbd>
               </label>
+              <!-- Tree is generated by createLocationTree(); filtered by filterLocationTree(). -->
               <div id="location-tree" class="location-tree" role="tree" aria-label="Map locations"></div>
               <p id="location-empty" class="empty-state" hidden>No places match that search.</p>
             </section>
@@ -117,6 +145,7 @@
                 </svg>
                 <input id="agent-search" type="search" aria-label="Search agents" placeholder="Search agents…" autocomplete="off" />
               </label>
+              <!-- Rows are generated by createAgentList(). -->
               <ul id="agent-list" class="agent-list" aria-label="Agents"></ul>
               <p id="agent-empty" class="empty-state" hidden>No agents match that search.</p>
             </section>
@@ -124,12 +153,17 @@
           <div class="pane-footnote">WORLD <span>THE VILLE</span></div>
         </aside>
 
+        <!-- Drag handle for the left pane; behavior in enablePaneResizing(). -->
         <div id="locations-resizer" class="pane-resizer pane-resizer-left" role="separator" aria-label="Resize locations pane" aria-orientation="vertical" aria-valuemin="190" aria-valuemax="360" aria-valuenow="250" tabindex="0"></div>
 
+        <!-- Map stage: Phaser appends its <canvas> into #game-container. The
+             tooltip and control buttons are HTML layered over the canvas. -->
         <main class="map-stage" aria-label="Map">
           <div id="game-container" class="map-frame">
+            <!-- Follows the pointer over an agent/note (positionAgentTooltip). -->
             <div id="agent-tooltip" class="agent-tooltip" role="tooltip" hidden></div>
             <div class="map-control-stack">
+              <!-- Zoom in / zoom out / fit whole map. -->
               <div class="map-controls" role="group" aria-label="Map zoom controls">
                 <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">
                   <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -148,6 +182,7 @@
                   </svg>
                 </button>
               </div>
+              <!-- Opens the notes dialog; disabled until the scene has loaded. -->
               <div class="map-controls">
                 <button id="notes-open" type="button" aria-label="Show notes" title="Show notes" disabled>
                   <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -159,6 +194,8 @@
           </div>
         </main>
 
+        <!-- Right pane (collapsed by default): checkboxes for technical overlay
+             layers, created by createOverlayOption(). -->
         <aside class="sidebar layers-sidebar is-collapsed" aria-labelledby="layers-heading">
           <div id="layers-resizer" class="pane-resizer pane-resizer-right" role="separator" aria-label="Resize layers pane" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="420" aria-valuenow="300" tabindex="0"></div>
           <div class="pane-heading">
@@ -180,6 +217,8 @@
         </aside>
       </div>
 
+      <!-- Status bar: tile under the cursor, a location popover, and the
+           hovered agent/note. All values are written by viewer.js. -->
       <footer class="status-bar" aria-label="Map status">
         <div class="status-tile">
           <span class="status-label">TILE</span>
@@ -196,6 +235,7 @@
               <path d="m5 7 5 5 5-5" />
             </svg>
           </button>
+          <!-- Popover with sector/arena/object for the hovered tile (updateHoverInfo). -->
           <section id="map-hover-info" class="status-popover" role="dialog" aria-label="Location hierarchy" hidden>
             <div class="status-popover-header">
               <span class="eyebrow">LOCATION DETAILS</span>
@@ -210,6 +250,8 @@
             </table>
           </section>
         </div>
+        <!-- The label reads AGENT normally and NOTE while hovering a world note
+             (updateMapHover / clearHoveredAgent). -->
         <div class="status-agent" aria-label="Hovered agent">
           <span id="hover-label" class="status-label">AGENT</span>
           <img id="hover-agent-profile" class="status-agent-profile" alt="" hidden />
@@ -218,6 +260,8 @@
         </div>
       </footer>
     </div>
+    <!-- Agent profile dialog, filled by showAgentDetails(). Native <dialog>:
+         showModal() gives focus trapping, a backdrop and Escape handling. -->
     <dialog id="agent-dialog" class="agent-dialog" aria-labelledby="agent-dialog-name">
       <div class="agent-dialog-header">
         <span class="eyebrow">AGENT PROFILE</span>
@@ -244,6 +288,8 @@
         <p id="agent-dialog-no-notes" class="agent-dialog-no-notes" hidden>No private notes.</p>
       </section>
     </dialog>
+    <!-- Notes dialog (reuses the agent-dialog styling), filled by
+         createNotesList(). World notes are listed first, then private notes. -->
     <dialog id="notes-dialog" class="agent-dialog notes-dialog" aria-labelledby="notes-dialog-title">
       <div class="agent-dialog-header">
         <div>

@@ -1,3 +1,28 @@
+/*
+ * The Ville map workbench: a Phaser 3 viewer for the Generative Agents town.
+ *
+ * Reading guide (top to bottom):
+ *   1. Constants      - asset URLs, agent names, tileset list.
+ *   2. DOM references - elements from index.html that this script drives.
+ *   3. Shared state   - module-level variables used by the event handlers.
+ *   4. Phaser setup   - config, preload() and create(); create() builds the
+ *                       whole scene once and registers the pointer/wheel input.
+ *   5. Map targets    - hit-testing and hover for agents and world notes.
+ *   6. Agents/notes   - sidebar list, notes dialog and profile dialog.
+ *   7. Locations      - sector > arena > object tree, search and navigation.
+ *   8. Hover info     - tile -> sector/arena/object lookup for the status bar.
+ *   9. Controls       - buttons, shortcuts, pane resizing and collapsing.
+ *  10. Camera         - fit, animated navigation and zoom.
+ *
+ * Entry points: `new Phaser.Game(config)` below starts everything; Phaser then
+ * calls preload() and create(). After that, all behavior is driven by event
+ * listeners (Phaser input events and DOM events registered in create() and
+ * enableControls()).
+ *
+ * Coordinates: JSON/Tiled positions are zero-based tile indices. Multiply by
+ * the tile size (32 px) for world pixels. The status bar shows one-based tiles.
+ */
+
 // The Tiled map provides layers and tilesets; location metadata adds names and
 // bounds for navigation. UI state supplies the agents' current tile positions.
 const MAP_URL = "map-assets/the_ville_jan7-2.json";
@@ -90,7 +115,10 @@ const agentDialogClose = document.getElementById("agent-dialog-close");
 const notesOpen = document.getElementById("notes-open");
 const notesDialog = document.getElementById("notes-dialog");
 const notesDialogClose = document.getElementById("notes-dialog-close");
-// All other map layers are treated as optional technical overlays.
+// Layers listed here are drawn as the visible map. Every other layer (sector,
+// arena, collision and similar data layers) is a technical overlay that starts
+// hidden and can be toggled from the Layers pane. The trailing space in
+// "Interior Furniture L2 " matches the layer name in the Tiled file.
 const VISUAL_LAYER_NAMES = new Set([
   "Bottom Ground",
   "Exterior Ground",
@@ -105,23 +133,23 @@ const VISUAL_LAYER_NAMES = new Set([
 ]);
 
 // Shared scene and UI state used by the event handlers below.
-let mapCamera;
-let tilemap;
-let locationMetadata;
-let locationLayers;
-let renderedLayers = [];
-let locationEntries = [];
-let selectedLocation;
-let isDragging = false;
-let dragPosition;
-let pointerDownPosition;
-let pointerDownTarget;
-let pointerMoved;
-let mapTargets = [];
-let hoveredTarget = null;
-let cameraAnimation = null;
-let lastHoveredTile = null;
-let loadFailed = false;
+let mapCamera;               // Phaser main camera; pan = scrollX/Y, zoom = zoom
+let tilemap;                 // Phaser tilemap built from the Tiled JSON
+let locationMetadata;        // names/bounds for sectors, arenas and objects
+let locationLayers;          // raw tile grids of the sector/arena/object layers
+let renderedLayers = [];     // { layer, layerData, isTechnical, overlayCheckbox }
+let locationEntries = [];    // location tree nodes, kept for search filtering
+let selectedLocation;        // tree element currently highlighted, if any
+let isDragging = false;      // true between pointerdown and pointerup on the map
+let dragPosition;            // last pointer position seen while dragging
+let pointerDownPosition;     // where the press started (to tell click from drag)
+let pointerDownTarget;       // agent/note under the pointer at press time
+let pointerMoved;            // true once the pointer moved more than the click slop
+let mapTargets = [];         // clickable agents and notes, sorted by priority
+let hoveredTarget = null;    // target currently shown in the status bar/tooltip
+let cameraAnimation = null;  // requestAnimationFrame id of a running transition
+let lastHoveredTile = null;  // "x,y" of the last tile looked up, to skip repeats
+let loadFailed = false;      // set by the loader so create() can bail out
 
 // Phaser calls preload before create. RESIZE tracks the available canvas area;
 // pixelArt and antialias keep the tile artwork crisp when zoomed.
@@ -143,21 +171,27 @@ const config = {
   }
 };
 
+// ENTRY POINT: constructing the game boots Phaser, which runs preload() and
+// then create().
 const game = new Phaser.Game(config);
 
+// "arthur burton" -> "Arthur_Burton"; used for character and profile PNG names.
 function agentFilename(name) {
   return name.split(" ").map((word) =>
     word[0].toUpperCase() + word.slice(1)
   ).join("_");
 }
 
+// ui-state.json mixes agent objects with the top-level `sys_time` and
+// `notes_list` keys, so agents are recognized by their shape.
 function isAgentEntry(name, value) {
   return name !== "sys_time" && name !== "notes_list" &&
     value && typeof value === "object" && value.tile &&
     typeof value.emoji === "string" && typeof value.action_desc === "string";
 }
 
-// Queue all files before creating the scene; any failed load prevents setup.
+// ENTRY POINT (Phaser lifecycle): queue all files before creating the scene;
+// any failed load prevents setup.
 function preload() {
   this.load.on("loaderror", (file) => {
     loadFailed = true;
@@ -183,15 +217,19 @@ function preload() {
   this.load.json("ui-state", UI_STATE_URL);
 }
 
-// Build one static scene from the loaded snapshot. Updating the JSON requires
-// a page reload; there is no polling or movement animation yet.
+// ENTRY POINT (Phaser lifecycle): build one static scene from the loaded
+// snapshot. Updating the JSON requires a page reload; there is no polling or
+// movement animation yet. `this` is the Phaser scene.
 function create() {
   if (loadFailed) {
     return;
   }
 
   tilemap = this.make.tilemap({ key: "ville-map" });
+  // `agents` is the whole ui-state.json object (agents + sys_time + notes_list).
   const agents = this.cache.json.get("ui-state");
+  // Validate the snapshot up front so a bad file produces a clear error
+  // instead of a half-built scene.
   if (!updateSimulationTime(agents.sys_time)) {
     showError("Invalid sys_time in ui-state.json");
     return;
@@ -253,6 +291,8 @@ function create() {
   });
   updateLayerVisibility();
 
+  // World notes: draw a 1x1 tile marker and register a clickable target
+  // covering that tile. Depth 999 keeps notes above the map but below agents.
   mapTargets = [];
   agents.notes_list.forEach(({ tile, content }, index) => {
     const x = (tile.x + 0.5) * tilemap.tileWidth;
@@ -287,15 +327,20 @@ function create() {
       fontSize: "12px"
     }).setOrigin(0.5).setDepth(1002);
 
+    // An agent's hit area is its sprite plus its speech bubble (world-space).
     mapTargets.push({ type: "agent", name, agent, bounds: [sprite.getBounds(), bubble.getBounds()] });
   });
-  // Resolve every pointer interaction in the same order, independent of draw order.
+  // Resolve every pointer interaction in the same order, independent of draw
+  // order: agents before notes; agents alphabetically by name; notes by their
+  // position in notes_list. getMapTarget() returns the first match.
   mapTargets.sort((a, b) => {
     if (a.type !== b.type) return a.type === "agent" ? -1 : 1;
     if (a.type === "agent") return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
     return a.index - b.index;
   });
 
+  // Build the HTML side of the UI from the same data, then frame the map and
+  // wire up the DOM controls. The notes button stays disabled until now.
   mapCamera = this.cameras.main;
   createLocationTree();
   createAgentList(agents);
@@ -307,8 +352,10 @@ function create() {
     `Loaded ${tilemap.width} × ${tilemap.height} tiles · ${tilemap.layers.length} layers · ${tilemap.tilesets.length} tilesets`
   );
 
+  // Pointer listeners on the canvas (ENTRY POINTS for map interaction).
   // Dragging pans the camera; dividing screen movement by zoom converts it
   // into world-space movement so dragging feels consistent at any zoom.
+  // pointerdown records the press; pointerup decides whether it was a click.
   this.input.on("pointerdown", (pointer) => {
     isDragging = true;
     gameContainer.classList.add("is-dragging");
@@ -319,6 +366,8 @@ function create() {
   });
 
   this.input.on("pointerup", (pointer) => {
+    // It is a click (not a pan) only if the pointer barely moved and is still
+    // over the same agent/note it was pressed on.
     const target = getMapTarget(pointer);
     const clickTarget = isDragging && !pointerMoved && target === pointerDownTarget ? target : null;
     isDragging = false;
@@ -337,7 +386,9 @@ function create() {
 
   this.input.on("pointermove", (pointer) => {
     if (isDragging && pointer.isDown) {
+      // Manual panning interrupts any running navigation animation.
       cancelCameraAnimation();
+      // Movement of up to 5 px still counts as a click.
       if (Math.hypot(pointer.x - pointerDownPosition.x, pointer.y - pointerDownPosition.y) > 5) {
         pointerMoved = true;
       }
@@ -349,24 +400,31 @@ function create() {
     updateMapHover(pointer);
   });
 
+  // The pointer left the canvas: stop dragging and clear any hover display.
   this.input.on("gameout", () => {
     isDragging = false;
     gameContainer.classList.remove("is-dragging");
     clearHoveredAgent();
   });
 
+  // Wheel zooms by 10% per notch (scroll down = zoom out).
   this.input.on("wheel", (_pointer, _objects, _deltaX, deltaY) => {
     setZoom(mapCamera.zoom * (deltaY > 0 ? 0.9 : 1.1));
   });
 
 }
 
+// Return the highest-priority agent/note under the pointer, or null. The
+// pointer is converted from screen space to world space first.
 function getMapTarget(pointer) {
   const point = mapCamera.getWorldPoint(pointer.x, pointer.y);
   return mapTargets.find((target) => target.bounds.some((bounds) =>
     Phaser.Geom.Rectangle.Contains(bounds, point.x, point.y))) || null;
 }
 
+// Sync the bottom-bar "AGENT/NOTE" display and the floating tooltip with
+// whatever is under the pointer. The DOM is only rewritten when the target
+// changes; the tooltip position is updated on every call.
 function updateMapHover(pointer) {
   const target = getMapTarget(pointer);
   if (target !== hoveredTarget) {
@@ -380,6 +438,8 @@ function updateMapHover(pointer) {
         hoverAgentDescription.textContent = target.agent.action_desc;
         agentTooltip.textContent = target.agent.action_desc;
       } else {
+        // Notes reuse the agent name slot for their text; CSS truncates it
+        // with an ellipsis.
         hoverLabel.textContent = "NOTE";
         hoverAgentName.textContent = target.content;
         agentTooltip.textContent = "Note";
@@ -390,12 +450,16 @@ function updateMapHover(pointer) {
   if (target) positionAgentTooltip(pointer);
 }
 
+// True when `tile` has integer x/y inside the map's tile grid.
 function isValidTile(tile) {
   return tile && Number.isInteger(tile.x) && Number.isInteger(tile.y) &&
     tile.x >= 0 && tile.y >= 0 && tile.x < tilemap.width && tile.y < tilemap.height;
 }
 
-// The JSON is a snapshot: the displayed time changes only when it is reloaded.
+// Show `sys_time` in the header and pick the time-of-day scene for the header
+// artwork (CSS reads the data-time-of-day attribute). Returns false if the
+// timestamp is missing or unparseable. The JSON is a snapshot: the displayed
+// time changes only when it is reloaded.
 function updateSimulationTime(timestamp) {
   if (typeof timestamp !== "string" || !timestamp.trim()) {
     return false;
@@ -404,6 +468,7 @@ function updateSimulationTime(timestamp) {
   if (Number.isNaN(date.getTime())) {
     return false;
   }
+  // morning 06-11, afternoon 12-16, evening 17-20, night 21-05
   const hour = date.getHours();
   const period = hour >= 6 && hour < 12 ? "morning"
     : hour >= 12 && hour < 17 ? "afternoon"
@@ -418,6 +483,7 @@ function updateSimulationTime(timestamp) {
   return true;
 }
 
+// Reset the bottom-bar hover display and hide the tooltip.
 function clearHoveredAgent() {
   hoveredTarget = null;
   hoverLabel.textContent = "AGENT";
@@ -429,6 +495,8 @@ function clearHoveredAgent() {
   agentTooltip.textContent = "";
 }
 
+// Place the tooltip next to the pointer, keeping it inside the part of the map
+// not covered by the Layers pane and flipping above the pointer near the bottom.
 function positionAgentTooltip(pointer) {
   const frame = gameContainer.getBoundingClientRect();
   const sidebar = layersSidebar.getBoundingClientRect();
@@ -443,7 +511,9 @@ function positionAgentTooltip(pointer) {
   agentTooltip.style.top = `${top}px`;
 }
 
-// Keep the agent list and dialog tied to the same snapshot used by the sprites.
+// Build the left-pane Agents list (profile picture, name, "go to" and
+// "profile" buttons) from the same snapshot used by the sprites, and wire the
+// list's search box.
 function createAgentList(agents) {
   agentList.replaceChildren();
   const entries = Object.entries(agents).filter(([name, agent]) => isAgentEntry(name, agent)).map(([name, agent]) => {
@@ -461,6 +531,7 @@ function createAgentList(agents) {
     label.textContent = displayName;
     label.title = displayName;
 
+    // Each icon is a small SVG: `path` plus an extra circle added below.
     const goTo = createAgentAction(
       `Go to ${displayName}`,
       "M10 3v3M10 14v3M3 10h3M14 10h3",
@@ -488,6 +559,7 @@ function createAgentList(agents) {
     return { name: displayName.toLocaleLowerCase(), row };
   });
 
+  // Case-insensitive substring filter; shows an empty message if nothing matches.
   agentSearch.addEventListener("input", () => {
     const query = agentSearch.value.trim().toLocaleLowerCase();
     let visible = 0;
@@ -501,6 +573,8 @@ function createAgentList(agents) {
   });
 }
 
+// Create an icon-only button (20x20 SVG with one path) with an accessible
+// label. Shared by the agent list and the notes dialog.
 function createAgentAction(label, path, onClick) {
   const button = document.createElement("button");
   button.type = "button";
@@ -518,11 +592,15 @@ function createAgentAction(label, path, onClick) {
   return button;
 }
 
+// Animate the camera to a tile at a comfortable zoom. Used for agents (list,
+// private notes) and for world notes. If the open Layers pane covers the map,
+// the target is centered in the visible part instead of the whole canvas.
 function navigateToAgent(tile) {
   const frame = gameContainer.getBoundingClientRect();
   const sidebar = layersSidebar.getBoundingClientRect();
   let visibleWidth = sidebar.width > 0 && sidebar.left < frame.right
     ? Math.max(0, sidebar.left - frame.left) : mapCamera.width;
+  // If almost nothing is visible beside the Layers pane, collapse it.
   if (visibleWidth < 160 && !layersSidebar.classList.contains("is-collapsed")) {
     setPaneCollapsed("right", layersSidebar, layersToggle, "layers");
     visibleWidth = mapCamera.width;
@@ -531,20 +609,28 @@ function navigateToAgent(tile) {
   // Fit roughly 30 by 20 tiles in the unobscured map area.
   const zoom = Phaser.Math.Clamp(Math.min(visibleWidth / (30 * tilemap.tileWidth),
     mapCamera.height / (20 * tilemap.tileHeight), 1.25), 0.05, 8);
+  // The last argument shifts the view so the tile sits in the middle of the
+  // unobscured area (in world pixels, hence the division by zoom).
   animateCameraTo(zoom, (tile.x + 0.5) * tilemap.tileWidth,
     (tile.y + 0.5) * tilemap.tileHeight, (mapCamera.width - visibleWidth) / (2 * zoom));
+  // Navigating to an agent is not a place selection, so drop the tree highlight.
   if (selectedLocation) {
     selectedLocation.classList.remove("selected");
     selectedLocation = null;
   }
 }
 
+// Fill the notes dialog: WORLD NOTES from notes_list first, then PRIVATE NOTES
+// grouped by agent (only agents with at least one note). Each entry gets a
+// "go to" button; empty sections show a placeholder message.
 function createNotesList(state) {
   const worldList = document.getElementById("world-notes");
   const privateList = document.getElementById("private-notes");
   worldList.replaceChildren();
   privateList.replaceChildren();
 
+  // Append one entry (label + text + go-to button) to `list`. The button closes
+  // the dialog and navigates to `tile`.
   const addNote = (list, label, content, tile, actionLabel) => {
     const item = document.createElement("li");
     item.className = "notes-item";
@@ -584,6 +670,9 @@ function createNotesList(state) {
   document.getElementById("private-notes-empty").hidden = privateList.children.length > 0;
 }
 
+// Open the notes dialog scrolled to world note `index` and flash that entry
+// (CSS class is-highlighted) so the viewer can spot it. Called when a note on
+// the map is clicked.
 function showWorldNote(index) {
   const item = document.getElementById("world-notes").children[index];
   notesDialog.showModal();
@@ -591,6 +680,8 @@ function showWorldNote(index) {
   const top = notesDialog.scrollTop + item.getBoundingClientRect().top -
     notesDialog.getBoundingClientRect().top - 20;
   notesDialog.scrollTo({ top, behavior: "instant" });
+  // Remove then re-add the class on the next frame so the flash restarts even
+  // if the same note is opened twice.
   item.classList.remove("is-highlighted");
   item.onanimationend = () => item.classList.remove("is-highlighted");
   requestAnimationFrame(() => {
@@ -599,6 +690,8 @@ function showWorldNote(index) {
   });
 }
 
+// Fill and open the agent profile dialog. Opened from the sidebar's profile
+// button and by clicking an agent on the map.
 function showAgentDetails(name, agent) {
   document.getElementById("agent-dialog-name").textContent = agentFilename(name).replaceAll("_", " ");
   document.getElementById("agent-dialog-profile").src = `characters/profile/${agentFilename(name)}.png`;
@@ -627,7 +720,9 @@ function getMapLayerData(name) {
 }
 
 // Build sector → arena → object navigation from the metadata, retaining
-// references to the entries so search can hide or expand them later.
+// references to the entries so search can hide or expand them later. Sectors
+// and arenas are expandable branches; objects are leaf buttons. Every item
+// has a click listener (ENTRY POINT) that calls selectLocation().
 function createLocationTree() {
   if (!Array.isArray(locationMetadata.locations)) {
     throw new Error("Location metadata does not contain a locations list");
@@ -707,7 +802,8 @@ function createLocationBranch(name, bounds, className, count) {
 }
 
 // A match at a parent shows its descendants; a child match keeps its ancestors
-// visible and opens the relevant branches.
+// visible and opens the relevant branches. Runs on every keystroke in the
+// Places search box.
 function filterLocationTree() {
   const query = locationSearch.value.trim().toLocaleLowerCase();
   let visibleCount = 0;
@@ -766,7 +862,7 @@ function navigateToBounds(bounds) {
 
   const tileWidth = tilemap.tileWidth;
   const tileHeight = tilemap.tileHeight;
-  const paddingTiles = 4;
+  const paddingTiles = 4;  // margin around the bounds, in tiles, on every side
   const targetWidth = (bounds.width + paddingTiles * 2) * tileWidth;
   const targetHeight = (bounds.height + paddingTiles * 2) * tileHeight;
   const zoom = Math.min(
@@ -781,7 +877,8 @@ function navigateToBounds(bounds) {
 }
 
 // Convert the pointer from screen space to map space, then look up the tile's
-// sector, arena, and object IDs in the technical layers and metadata.
+// sector, arena, and object IDs in the technical layers and metadata. Called
+// on every pointer move/up; repeated calls for the same tile are skipped.
 function updateHoverInfo(pointer) {
   const worldPoint = mapCamera.getWorldPoint(pointer.x, pointer.y);
   const tileX = Math.floor(worldPoint.x / tilemap.tileWidth);
@@ -827,8 +924,10 @@ function resetHoverInfo() {
   locationToggle.title = "Location details";
 }
 
-// Wire HTML buttons and keyboard shortcuts to camera and pane actions.
+// ENTRY POINT (called once from create()): wire HTML buttons, dialogs and
+// keyboard shortcuts to camera and pane actions.
 function enableControls() {
+  // Zoom buttons change zoom by 25% per click; fit-map animates to the full map.
   document.getElementById("zoom-in").addEventListener("click", () => {
     setZoom(mapCamera.zoom * 1.25);
   });
@@ -836,6 +935,7 @@ function enableControls() {
     setZoom(mapCamera.zoom / 1.25);
   });
   document.getElementById("fit-map").addEventListener("click", () => fitMap(true));
+  // Pane collapse buttons and drag/keyboard resize handles (min/max in px).
   locationsToggle.addEventListener("click", () => {
     setPaneCollapsed("left", locationsSidebar, locationsToggle, "locations");
   });
@@ -844,6 +944,7 @@ function enableControls() {
   });
   enablePaneResizing(locationsResizer, "left", locationsSidebar, 190, 360);
   enablePaneResizing(layersResizer, "right", layersSidebar, 220, 420);
+  // Status-bar popover with the hovered sector/arena/object details.
   locationToggle.addEventListener("click", () => {
     setLocationPanelOpen(locationPanel.hidden);
   });
@@ -851,6 +952,7 @@ function enableControls() {
     setLocationPanelOpen(false);
   });
   locationSearch.addEventListener("input", filterLocationTree);
+  // The left pane switches between the Places tree and the Agents list.
   const placesButton = document.getElementById("places-section-button");
   const agentsButton = document.getElementById("agents-section-button");
   const selectSection = (showAgents) => {
@@ -865,6 +967,8 @@ function enableControls() {
   };
   placesButton.addEventListener("click", () => selectSection(false));
   agentsButton.addEventListener("click", () => selectSection(true));
+  // Dialog open/close. Escape is handled in the capture phase so that only the
+  // dialog closes, not other Escape handlers on the page.
   agentDialogClose.addEventListener("click", () => agentDialog.close());
   notesOpen.addEventListener("click", () => {
     notesDialog.showModal();
@@ -879,6 +983,8 @@ function enableControls() {
       openDialog.close();
     }
   }, true);
+  // "/" focuses the active search box unless a dialog is open or the user is
+  // already typing in a field.
   document.addEventListener("keydown", (event) => {
     if (event.key === "/" && !agentDialog.open && !notesDialog.open &&
         !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) &&
@@ -893,6 +999,7 @@ function enableControls() {
 // input. Clamp the width to keep room for the map and update accessibility values.
 function enablePaneResizing(handle, side, pane, minimum, maximum) {
   const setWidth = (width) => {
+    // Left pane: keep at least 320 px for the map. Right pane: at most 45%.
     const availableMaximum = side === "left"
       ? workbench.clientWidth - 320
       : workbench.clientWidth * 0.45;
@@ -917,8 +1024,10 @@ function enablePaneResizing(handle, side, pane, minimum, maximum) {
     handle.focus();
     const startX = event.clientX;
     const startWidth = currentWidth();
+    // Dragging right grows the left pane but shrinks the right pane.
     const direction = side === "left" ? 1 : -1;
     handle.classList.add("is-resizing");
+    // Pointer capture keeps move/up events flowing even outside the handle.
     handle.setPointerCapture(event.pointerId);
 
     const resize = (pointerEvent) => {
@@ -939,6 +1048,8 @@ function enablePaneResizing(handle, side, pane, minimum, maximum) {
     handle.addEventListener("pointercancel", finish);
   });
 
+  // Keyboard resizing on the focused handle: arrows move by 10 px, Home/End
+  // jump to the minimum/maximum.
   handle.addEventListener("keydown", (event) => {
     const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (event.key === "Home") {
@@ -954,7 +1065,8 @@ function enablePaneResizing(handle, side, pane, minimum, maximum) {
   });
 }
 
-// Keep CSS layout, button labels, and accessibility state in sync.
+// Toggle a side pane between collapsed and expanded. Keep CSS layout, button
+// labels, and accessibility state in sync.
 function setPaneCollapsed(side, pane, button, label) {
   const isCollapsed = !pane.classList.contains("is-collapsed");
   pane.classList.toggle("is-collapsed", isCollapsed);
@@ -975,7 +1087,8 @@ function setLocationPanelOpen(isOpen) {
   locationToggle.setAttribute("aria-expanded", String(isOpen));
 }
 
-// Add one checkbox for a technical map layer.
+// Add one checkbox (in the Layers pane) for a technical map layer and return
+// it. Its change event (ENTRY POINT) re-applies layer visibility.
 function createOverlayOption(layerName) {
   const label = document.createElement("label");
   label.className = "overlay-option";
@@ -1003,7 +1116,8 @@ function updateLayerVisibility() {
   });
 }
 
-// Center and zoom the camera to fit the entire map inside the viewport.
+// Center and zoom the camera to fit the entire map inside the viewport. The
+// initial framing in create() is instant; the Fit button passes animate=true.
 function fitMap(animate = false) {
   if (!mapCamera || !tilemap) {
     return;
@@ -1023,10 +1137,12 @@ function fitMap(animate = false) {
   mapCamera.centerOn(tilemap.widthInPixels / 2, tilemap.heightInPixels / 2);
 }
 
+// Smoothly move the camera so (centerX, centerY) in world pixels is centered at
+// the given zoom. `scrollOffset` shifts the final view horizontally (world px).
 // Interpolates zoom geometrically and the view center linearly so the motion
 // reads as one continuous pan-and-zoom. Scroll is zoom-independent in Phaser,
 // so a linear scroll change is a linear center change. Manual zoom or drag
-// input cancels the transition.
+// input cancels the transition. With prefers-reduced-motion, jumps instantly.
 function animateCameraTo(zoom, centerX, centerY, scrollOffset = 0) {
   cancelCameraAnimation();
   const targetScrollX = centerX - mapCamera.width / 2 + scrollOffset;
@@ -1040,8 +1156,10 @@ function animateCameraTo(zoom, centerX, centerY, scrollOffset = 0) {
   const startZoom = mapCamera.zoom;
   const startX = mapCamera.scrollX;
   const startY = mapCamera.scrollY;
-  const duration = 700;
+  const duration = 700;  // ms
   const startTime = performance.now();
+  // One animation frame: ease-in-out cubic progress, then re-schedule itself
+  // until progress reaches 1.
   const step = (now) => {
     const progress = Math.min(1, (now - startTime) / duration);
     const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
@@ -1053,6 +1171,7 @@ function animateCameraTo(zoom, centerX, centerY, scrollOffset = 0) {
   cameraAnimation = requestAnimationFrame(step);
 }
 
+// Stop a running animateCameraTo() transition, if any.
 function cancelCameraAnimation() {
   if (cameraAnimation !== null) {
     cancelAnimationFrame(cameraAnimation);
@@ -1060,19 +1179,21 @@ function cancelCameraAnimation() {
   }
 }
 
-// Bound every zoom request to avoid unusably small or large values.
+// Bound every instant zoom request (wheel, buttons) to avoid unusably small or
+// large values. It also cancels any running transition so the user wins.
 function setZoom(zoom) {
   cancelCameraAnimation();
   mapCamera.setZoom(Phaser.Math.Clamp(zoom, 0.05, 8));
 }
 
-// The header communicates whether the scene loaded successfully.
+// Status messages: the header text and live indicator show load success...
 function setStatus(message) {
   statusElement.textContent = message;
   statusElement.classList.remove("error");
   statusIndicator.classList.add("is-ready");
 }
 
+// ...or failure (loader errors and invalid ui-state.json end up here).
 function showError(message) {
   statusElement.textContent = `Unable to load the map: ${message}`;
   statusElement.classList.add("error");

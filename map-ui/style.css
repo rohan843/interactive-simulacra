@@ -1,3 +1,24 @@
+/*
+ * Styles for the Ville map workbench (see index.html for the markup and
+ * viewer.js for behavior). The file is organized top to bottom as:
+ *   1. Theme tokens and base reset
+ *   2. App shell and header (incl. time-of-day artwork)
+ *   3. Workbench layout, side panes, pane resizers
+ *   4. Left-pane content: tabs, search, location tree, agent list
+ *   5. Map stage: canvas frame, tooltip, zoom/notes controls
+ *   6. Right-pane content: layer overlay checkboxes
+ *   7. Status bar and location popover
+ *   8. Dialogs: agent profile and notes (incl. highlight animation)
+ *   9. Responsive overrides (@media)
+ *
+ * State classes toggled by viewer.js: .is-collapsed, .left-collapsed,
+ * .right-collapsed, .is-dragging, .is-resizing, .is-ready, .selected,
+ * .is-highlighted; and the data-time-of-day attribute on .app-header.
+ */
+
+/* ===== 1. Theme tokens and base reset ===== */
+/* Dark theme palette; colors should come from these variables unless they are
+   a one-off tint. */
 :root {
   color-scheme: dark;
   font-family: Inter, "Segoe UI", Arial, sans-serif;
@@ -39,6 +60,9 @@ button {
   color: inherit;
 }
 
+/* ===== 2. App shell and header ===== */
+/* Page is a 3-row grid: header (58px), workbench (fills), status bar (28px).
+   The page itself never scrolls; panes and dialogs scroll internally. */
 .app-shell {
   display: grid;
   width: 100%;
@@ -62,6 +86,8 @@ button {
   background: #111821;
 }
 
+/* Time-of-day artwork: an absolutely positioned SVG behind the header content,
+   kept subtle (low opacity, faded edges) so text stays readable. */
 .header-landscape {
   position: absolute;
   bottom: 0;
@@ -78,6 +104,8 @@ button {
   pointer-events: none;
 }
 
+/* Hide every period's sun/moon group, then show only the one matching the
+   data-time-of-day attribute that updateSimulationTime() sets. */
 .header-landscape svg > g {
   display: none;
 }
@@ -89,6 +117,7 @@ button {
   display: inline;
 }
 
+/* Hills are muted green by day and shift to a cool blue at night. */
 .landscape-far-hills {
   fill: #3a5555;
   opacity: 0.3;
@@ -116,11 +145,14 @@ button {
   stroke: #8290b2;
 }
 
+/* Keep brand and clock above the absolutely positioned landscape. */
 .brand,
 .header-right {
   position: relative;
 }
 
+/* Sky glow per period: a soft radial tint at the bottom (sunrise/sunset) or
+   top (midday/night) of the header, over the base header color. */
 .app-header[data-time-of-day="morning"] {
   background: radial-gradient(ellipse at 70% 115%, rgba(147, 125, 75, 0.22), transparent 55%), #111821;
 }
@@ -177,6 +209,7 @@ button {
   letter-spacing: 0.01em;
 }
 
+/* Small uppercase label style, shared by headings across the UI. */
 .brand-copy span,
 .eyebrow {
   color: var(--faint);
@@ -237,6 +270,7 @@ button {
   color: #f18a86;
 }
 
+/* Load-status dot: amber while loading, green (.is-ready) once the map loaded. */
 .live-indicator {
   width: 7px;
   height: 7px;
@@ -251,6 +285,10 @@ button {
   box-shadow: 0 0 0 3px rgba(97, 194, 162, 0.11);
 }
 
+/* ===== 3. Workbench layout and side panes ===== */
+/* Grid columns: left pane | resizer | map. The pane-width variables are
+   overwritten by enablePaneResizing() when the user drags a handle. The right
+   pane is not a grid column: it overlays the map (see .layers-sidebar). */
 .workbench {
   --left-pane-width: clamp(190px, 22vw, 320px);
   --right-pane-width: clamp(220px, 24vw, 360px);
@@ -264,6 +302,7 @@ button {
   transition: grid-template-columns 180ms ease;
 }
 
+/* Collapsed left pane shrinks to a narrow strip holding only its toggle. */
 .workbench.left-collapsed {
   grid-template-columns: var(--collapsed-pane-width) var(--resizer-width) minmax(0, 1fr);
 }
@@ -286,6 +325,9 @@ button {
   border-right: 1px solid var(--border);
 }
 
+/* The Layers pane floats over the right edge of the map (with a shadow) so
+   opening it does not resize the map. Collapsed, it has zero width and only
+   its small toggle tab remains visible (rules below). */
 .layers-sidebar {
   position: absolute;
   z-index: 5;
@@ -333,6 +375,7 @@ button {
   color: white;
 }
 
+/* Resize handles: 8px hit area with a thin accent line on hover/focus/drag. */
 .pane-resizer {
   position: relative;
   z-index: 3;
@@ -380,6 +423,7 @@ button {
   pointer-events: none;
 }
 
+/* A collapsed pane keeps only its heading (the toggle button). */
 .sidebar.is-collapsed > :not(.pane-heading) {
   display: none;
 }
@@ -464,6 +508,8 @@ button {
 }
 
 .navigation-content,
+/* ===== 4. Left-pane content ===== */
+/* Places / Agents sections; the active tab has aria-pressed="true". */
 .navigation-section {
   display: flex;
   min-height: 0;
@@ -564,6 +610,8 @@ button {
   font-size: 10px;
 }
 
+/* Location tree: sector and arena branches are native <details> elements;
+   objects are leaf buttons. .selected marks the last navigated item. */
 .location-tree {
   min-height: 0;
   flex: 1 1 auto;
@@ -663,6 +711,7 @@ details[open] > summary .tree-caret {
   white-space: nowrap;
 }
 
+/* Agents list: one row per agent (portrait, name, go-to and profile buttons). */
 .agent-list {
   min-height: 0;
   flex: 1 1 auto;
@@ -761,6 +810,9 @@ details[open] > summary .tree-caret {
   color: #91a0b2;
 }
 
+/* ===== 5. Map stage ===== */
+/* The map frame hosts Phaser's canvas; the dotted background shows around the
+   map when zoomed out. Tooltip and controls are positioned inside it. */
 .map-stage {
   position: relative;
   min-width: 0;
@@ -785,6 +837,7 @@ details[open] > summary .tree-caret {
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
 }
 
+/* Grab cursor on the map; .is-dragging is set during a pan. */
 #game-container canvas {
   display: block;
   cursor: grab;
@@ -794,6 +847,8 @@ details[open] > summary .tree-caret {
   cursor: grabbing;
 }
 
+/* Hover tooltip for agents/notes. Positioned in px by positionAgentTooltip();
+   pointer-events: none so it never blocks map interaction. */
 .agent-tooltip {
   position: absolute;
   z-index: 3;
@@ -809,6 +864,8 @@ details[open] > summary .tree-caret {
   pointer-events: none;
 }
 
+/* Stack of floating control boxes at the map's bottom-right. It sits left of
+   the Layers pane when that pane is open, and at the edge when collapsed. */
 .map-control-stack {
   position: absolute;
   z-index: 4;
@@ -887,6 +944,7 @@ details[open] > summary .tree-caret {
   stroke-width: 1.5;
 }
 
+/* ===== 6. Right-pane content (technical layer overlays) ===== */
 .layers-caption {
   display: flex;
   align-items: center;
@@ -942,6 +1000,9 @@ details[open] > summary .tree-caret {
   white-space: nowrap;
 }
 
+/* ===== 7. Status bar ===== */
+/* Three regions: tile coordinates | location summary + popover | hovered
+   agent/note (takes the remaining width and truncates with ellipses). */
 .status-bar {
   position: relative;
   z-index: 5;
@@ -979,6 +1040,8 @@ details[open] > summary .tree-caret {
   height: 100%;
 }
 
+/* Hovered agent/note: the name and description truncate with an ellipsis, which
+   is how long note text is shortened in NOTE mode. */
 .status-agent {
   display: flex;
   min-width: 0;
@@ -1141,6 +1204,9 @@ details[open] > summary .tree-caret {
   overflow-wrap: anywhere;
 }
 
+/* ===== 8. Dialogs ===== */
+/* Native <dialog> opened with showModal(); the notes dialog reuses these
+   styles and scrolls internally when it has many notes. */
 .agent-dialog {
   position: fixed;
   inset: 0;
@@ -1289,6 +1355,9 @@ details[open] > summary .tree-caret {
   background: var(--panel-raised);
 }
 
+/* showWorldNote() adds .is-highlighted to flash the note the user clicked on
+   the map; the reduced-motion variant below uses a static highlight instead of
+   a fading glow. */
 .notes-item.is-highlighted {
   animation: note-highlight 1.5s ease-out;
 }
@@ -1335,6 +1404,8 @@ details[open] > summary .tree-caret {
   white-space: pre-wrap;
 }
 
+/* ===== 9. Responsive overrides ===== */
+/* Narrow windows: tighter pane widths. */
 @media (max-width: 800px) {
   .workbench {
     --left-pane-width: clamp(170px, 28vw, 260px);
@@ -1352,6 +1423,7 @@ details[open] > summary .tree-caret {
   }
 }
 
+/* Phone-sized windows: compact header, panes and overlay list. */
 @media (max-width: 620px) {
   .app-shell {
     grid-template-rows: 52px minmax(0, 1fr) 28px;
