@@ -78,6 +78,7 @@ const locationPanel = document.getElementById("map-hover-info");
 const locationClose = document.getElementById("location-close");
 const locationSummary = document.getElementById("location-summary");
 const hoverAgentName = document.getElementById("hover-agent-name");
+const hoverLabel = document.getElementById("hover-label");
 const hoverAgentProfile = document.getElementById("hover-agent-profile");
 const hoverAgentDescription = document.getElementById("hover-agent-description");
 const agentTooltip = document.getElementById("agent-tooltip");
@@ -118,6 +119,7 @@ let pointerDownTarget;
 let pointerMoved;
 let mapTargets = [];
 let hoveredTarget = null;
+let cameraAnimation = null;
 let lastHoveredTile = null;
 let loadFailed = false;
 
@@ -252,13 +254,14 @@ function create() {
   updateLayerVisibility();
 
   mapTargets = [];
-  agents.notes_list.forEach(({ tile }, index) => {
+  agents.notes_list.forEach(({ tile, content }, index) => {
     const x = (tile.x + 0.5) * tilemap.tileWidth;
     const y = (tile.y + 0.5) * tilemap.tileHeight;
     this.add.image(x, y, "world-note").setDepth(999);
     mapTargets.push({
       type: "note",
       index,
+      content,
       bounds: [new Phaser.Geom.Rectangle(tile.x * tilemap.tileWidth,
         tile.y * tilemap.tileHeight, tilemap.tileWidth, tilemap.tileHeight)]
     });
@@ -334,6 +337,7 @@ function create() {
 
   this.input.on("pointermove", (pointer) => {
     if (isDragging && pointer.isDown) {
+      cancelCameraAnimation();
       if (Math.hypot(pointer.x - pointerDownPosition.x, pointer.y - pointerDownPosition.y) > 5) {
         pointerMoved = true;
       }
@@ -376,6 +380,8 @@ function updateMapHover(pointer) {
         hoverAgentDescription.textContent = target.agent.action_desc;
         agentTooltip.textContent = target.agent.action_desc;
       } else {
+        hoverLabel.textContent = "NOTE";
+        hoverAgentName.textContent = target.content;
         agentTooltip.textContent = "Note";
       }
       agentTooltip.hidden = false;
@@ -414,6 +420,7 @@ function updateSimulationTime(timestamp) {
 
 function clearHoveredAgent() {
   hoveredTarget = null;
+  hoverLabel.textContent = "AGENT";
   hoverAgentName.textContent = "—";
   hoverAgentProfile.hidden = true;
   hoverAgentProfile.removeAttribute("src");
@@ -522,11 +529,10 @@ function navigateToAgent(tile) {
   }
 
   // Fit roughly 30 by 20 tiles in the unobscured map area.
-  setZoom(Math.min(visibleWidth / (30 * tilemap.tileWidth),
-    mapCamera.height / (20 * tilemap.tileHeight), 1.25));
-  mapCamera.centerOn((tile.x + 0.5) * tilemap.tileWidth,
-    (tile.y + 0.5) * tilemap.tileHeight);
-  mapCamera.scrollX += (mapCamera.width - visibleWidth) / (2 * mapCamera.zoom);
+  const zoom = Phaser.Math.Clamp(Math.min(visibleWidth / (30 * tilemap.tileWidth),
+    mapCamera.height / (20 * tilemap.tileHeight), 1.25), 0.05, 8);
+  animateCameraTo(zoom, (tile.x + 0.5) * tilemap.tileWidth,
+    (tile.y + 0.5) * tilemap.tileHeight, (mapCamera.width - visibleWidth) / (2 * zoom));
   if (selectedLocation) {
     selectedLocation.classList.remove("selected");
     selectedLocation = null;
@@ -767,8 +773,8 @@ function navigateToBounds(bounds) {
     (mapCamera.width - 48) / targetWidth,
     (mapCamera.height - 48) / targetHeight
   );
-  setZoom(zoom);
-  mapCamera.centerOn(
+  animateCameraTo(
+    Phaser.Math.Clamp(zoom, 0.05, 8),
     (bounds.x + bounds.width / 2) * tileWidth,
     (bounds.y + bounds.height / 2) * tileHeight
   );
@@ -829,7 +835,7 @@ function enableControls() {
   document.getElementById("zoom-out").addEventListener("click", () => {
     setZoom(mapCamera.zoom / 1.25);
   });
-  document.getElementById("fit-map").addEventListener("click", fitMap);
+  document.getElementById("fit-map").addEventListener("click", () => fitMap(true));
   locationsToggle.addEventListener("click", () => {
     setPaneCollapsed("left", locationsSidebar, locationsToggle, "locations");
   });
@@ -998,7 +1004,7 @@ function updateLayerVisibility() {
 }
 
 // Center and zoom the camera to fit the entire map inside the viewport.
-function fitMap() {
+function fitMap(animate = false) {
   if (!mapCamera || !tilemap) {
     return;
   }
@@ -1008,12 +1014,55 @@ function fitMap() {
     (mapCamera.width - padding) / tilemap.widthInPixels,
     (mapCamera.height - padding) / tilemap.heightInPixels
   );
+  if (animate) {
+    animateCameraTo(Phaser.Math.Clamp(zoom, 0.05, 8),
+      tilemap.widthInPixels / 2, tilemap.heightInPixels / 2);
+    return;
+  }
   setZoom(zoom);
   mapCamera.centerOn(tilemap.widthInPixels / 2, tilemap.heightInPixels / 2);
 }
 
+// Interpolates zoom geometrically and the view center linearly so the motion
+// reads as one continuous pan-and-zoom. Scroll is zoom-independent in Phaser,
+// so a linear scroll change is a linear center change. Manual zoom or drag
+// input cancels the transition.
+function animateCameraTo(zoom, centerX, centerY, scrollOffset = 0) {
+  cancelCameraAnimation();
+  const targetScrollX = centerX - mapCamera.width / 2 + scrollOffset;
+  const targetScrollY = centerY - mapCamera.height / 2;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    mapCamera.setZoom(zoom);
+    mapCamera.setScroll(targetScrollX, targetScrollY);
+    return;
+  }
+
+  const startZoom = mapCamera.zoom;
+  const startX = mapCamera.scrollX;
+  const startY = mapCamera.scrollY;
+  const duration = 700;
+  const startTime = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, (now - startTime) / duration);
+    const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
+    mapCamera.setZoom(startZoom * (zoom / startZoom) ** eased);
+    mapCamera.setScroll(startX + (targetScrollX - startX) * eased,
+      startY + (targetScrollY - startY) * eased);
+    cameraAnimation = progress < 1 ? requestAnimationFrame(step) : null;
+  };
+  cameraAnimation = requestAnimationFrame(step);
+}
+
+function cancelCameraAnimation() {
+  if (cameraAnimation !== null) {
+    cancelAnimationFrame(cameraAnimation);
+    cameraAnimation = null;
+  }
+}
+
 // Bound every zoom request to avoid unusably small or large values.
 function setZoom(zoom) {
+  cancelCameraAnimation();
   mapCamera.setZoom(Phaser.Math.Clamp(zoom, 0.05, 8));
 }
 

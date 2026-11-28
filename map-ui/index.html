@@ -6,7 +6,7 @@
     <title>The Ville Map Workbench</title>
     <link rel="stylesheet" href="style.css?v=14" />
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.55.2/dist/phaser.min.js"></script>
-    <script src="viewer.js?v=15" defer></script>
+    <script src="viewer.js?v=16" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -211,7 +211,7 @@
           </section>
         </div>
         <div class="status-agent" aria-label="Hovered agent">
-          <span class="status-label">AGENT</span>
+          <span id="hover-label" class="status-label">AGENT</span>
           <img id="hover-agent-profile" class="status-agent-profile" alt="" hidden />
           <span id="hover-agent-name" class="status-agent-name" aria-live="polite">—</span>
           <span id="hover-agent-description" class="status-agent-description"></span>
