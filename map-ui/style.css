@@ -1289,6 +1289,31 @@ details[open] > summary .tree-caret {
   background: var(--panel-raised);
 }
 
+.notes-item.is-highlighted {
+  animation: note-highlight 1.5s ease-out;
+}
+
+@keyframes note-highlight {
+  0%, 45% {
+    border-color: #77cdb0;
+    background: #294b44;
+    box-shadow: 0 0 0 2px rgba(119, 205, 176, 0.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-item.is-highlighted {
+    animation: note-highlight-reduced 1.5s;
+  }
+
+  @keyframes note-highlight-reduced {
+    from, to {
+      border-color: #77cdb0;
+      background: #294b44;
+    }
+  }
+}
+
 .notes-item-content {
   min-width: 0;
   flex: 1;

@@ -113,6 +113,11 @@ let locationEntries = [];
 let selectedLocation;
 let isDragging = false;
 let dragPosition;
+let pointerDownPosition;
+let pointerDownTarget;
+let pointerMoved;
+let mapTargets = [];
+let hoveredTarget = null;
 let lastHoveredTile = null;
 let loadFailed = false;
 
@@ -168,8 +173,9 @@ function preload() {
       frameWidth: 32,
       frameHeight: 32
     });
-    this.load.image("speech-bubble", "speech_bubble/v3.png");
   });
+  this.load.image("speech-bubble", "speech_bubble/v3.png");
+  this.load.image("world-note", `${ASSET_ROOT}notes/note.png`);
   this.load.tilemapTiledJSON("ville-map", MAP_URL);
   this.load.json("location-metadata", LOCATION_METADATA_URL);
   this.load.json("ui-state", UI_STATE_URL);
@@ -245,9 +251,23 @@ function create() {
   });
   updateLayerVisibility();
 
+  mapTargets = [];
+  agents.notes_list.forEach(({ tile }, index) => {
+    const x = (tile.x + 0.5) * tilemap.tileWidth;
+    const y = (tile.y + 0.5) * tilemap.tileHeight;
+    this.add.image(x, y, "world-note").setDepth(999);
+    mapTargets.push({
+      type: "note",
+      index,
+      bounds: [new Phaser.Geom.Rectangle(tile.x * tilemap.tileWidth,
+        tile.y * tilemap.tileHeight, tilemap.tileWidth, tilemap.tileHeight)]
+    });
+  });
+
   // Center each sprite on its tile. Frame 1 is the middle frame of the
   // downward-facing row (standing); depth 1000 draws agents over map layers.
-  Object.entries(agents).filter(([name, agent]) => isAgentEntry(name, agent)).forEach(([name, { tile, emoji, action_desc }]) => {
+  Object.entries(agents).filter(([name, agent]) => isAgentEntry(name, agent)).forEach(([name, agent]) => {
+    const { tile, emoji } = agent;
     const x = (tile.x + 0.5) * tilemap.tileWidth;
     const y = (tile.y + 0.5) * tilemap.tileHeight;
     const sprite = this.add.sprite(
@@ -255,28 +275,22 @@ function create() {
       y,
       `agent:${name}`,
       1
-    ).setScale(1.25).setDepth(1000).setInteractive();
+    ).setScale(1.25).setDepth(1000);
     const bubble = this.add.image(x, y - 35, "speech-bubble")
-      .setDisplaySize(48, 28).setDepth(1001).setInteractive();
+      .setDisplaySize(48, 28).setDepth(1001);
     // Center the smaller text within the bubble body, above its tail.
     this.add.text(x, y - 39, emoji, {
       fontFamily: '"Segoe UI Emoji", sans-serif',
       fontSize: "12px"
     }).setOrigin(0.5).setDepth(1002);
 
-    const showAgent = (pointer) => {
-      hoverAgentName.textContent = agentFilename(name).replaceAll("_", " ");
-      hoverAgentProfile.src = `characters/profile/${agentFilename(name)}.png`;
-      hoverAgentProfile.hidden = false;
-      hoverAgentDescription.textContent = action_desc;
-      agentTooltip.textContent = action_desc;
-      agentTooltip.hidden = false;
-      positionAgentTooltip(pointer);
-    };
-    [sprite, bubble].forEach((object) => {
-      object.on("pointerover", showAgent);
-      object.on("pointerout", clearHoveredAgent);
-    });
+    mapTargets.push({ type: "agent", name, agent, bounds: [sprite.getBounds(), bubble.getBounds()] });
+  });
+  // Resolve every pointer interaction in the same order, independent of draw order.
+  mapTargets.sort((a, b) => {
+    if (a.type !== b.type) return a.type === "agent" ? -1 : 1;
+    if (a.type === "agent") return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    return a.index - b.index;
   });
 
   mapCamera = this.cameras.main;
@@ -296,24 +310,39 @@ function create() {
     isDragging = true;
     gameContainer.classList.add("is-dragging");
     dragPosition = { x: pointer.x, y: pointer.y };
+    pointerDownPosition = { x: pointer.x, y: pointer.y };
+    pointerDownTarget = getMapTarget(pointer);
+    pointerMoved = false;
   });
 
   this.input.on("pointerup", (pointer) => {
+    const target = getMapTarget(pointer);
+    const clickTarget = isDragging && !pointerMoved && target === pointerDownTarget ? target : null;
     isDragging = false;
     gameContainer.classList.remove("is-dragging");
     updateHoverInfo(pointer);
+    updateMapHover(pointer);
+    if (clickTarget) {
+      clearHoveredAgent();
+      if (clickTarget.type === "agent") {
+        showAgentDetails(clickTarget.name, clickTarget.agent);
+      } else {
+        showWorldNote(clickTarget.index);
+      }
+    }
   });
 
   this.input.on("pointermove", (pointer) => {
     if (isDragging && pointer.isDown) {
+      if (Math.hypot(pointer.x - pointerDownPosition.x, pointer.y - pointerDownPosition.y) > 5) {
+        pointerMoved = true;
+      }
       mapCamera.scrollX -= (pointer.x - dragPosition.x) / mapCamera.zoom;
       mapCamera.scrollY -= (pointer.y - dragPosition.y) / mapCamera.zoom;
       dragPosition = { x: pointer.x, y: pointer.y };
     }
     updateHoverInfo(pointer);
-    if (!agentTooltip.hidden) {
-      positionAgentTooltip(pointer);
-    }
+    updateMapHover(pointer);
   });
 
   this.input.on("gameout", () => {
@@ -326,6 +355,33 @@ function create() {
     setZoom(mapCamera.zoom * (deltaY > 0 ? 0.9 : 1.1));
   });
 
+}
+
+function getMapTarget(pointer) {
+  const point = mapCamera.getWorldPoint(pointer.x, pointer.y);
+  return mapTargets.find((target) => target.bounds.some((bounds) =>
+    Phaser.Geom.Rectangle.Contains(bounds, point.x, point.y))) || null;
+}
+
+function updateMapHover(pointer) {
+  const target = getMapTarget(pointer);
+  if (target !== hoveredTarget) {
+    clearHoveredAgent();
+    hoveredTarget = target;
+    if (target) {
+      if (target.type === "agent") {
+        hoverAgentName.textContent = agentFilename(target.name).replaceAll("_", " ");
+        hoverAgentProfile.src = `characters/profile/${agentFilename(target.name)}.png`;
+        hoverAgentProfile.hidden = false;
+        hoverAgentDescription.textContent = target.agent.action_desc;
+        agentTooltip.textContent = target.agent.action_desc;
+      } else {
+        agentTooltip.textContent = "Note";
+      }
+      agentTooltip.hidden = false;
+    }
+  }
+  if (target) positionAgentTooltip(pointer);
 }
 
 function isValidTile(tile) {
@@ -357,6 +413,7 @@ function updateSimulationTime(timestamp) {
 }
 
 function clearHoveredAgent() {
+  hoveredTarget = null;
   hoverAgentName.textContent = "—";
   hoverAgentProfile.hidden = true;
   hoverAgentProfile.removeAttribute("src");
@@ -519,6 +576,21 @@ function createNotesList(state) {
     });
   document.getElementById("world-notes-empty").hidden = worldList.children.length > 0;
   document.getElementById("private-notes-empty").hidden = privateList.children.length > 0;
+}
+
+function showWorldNote(index) {
+  const item = document.getElementById("world-notes").children[index];
+  notesDialog.showModal();
+  notesDialogClose.focus();
+  const top = notesDialog.scrollTop + item.getBoundingClientRect().top -
+    notesDialog.getBoundingClientRect().top - 20;
+  notesDialog.scrollTo({ top, behavior: "instant" });
+  item.classList.remove("is-highlighted");
+  item.onanimationend = () => item.classList.remove("is-highlighted");
+  requestAnimationFrame(() => {
+    if (!notesDialog.open) return;
+    item.classList.add("is-highlighted");
+  });
 }
 
 function showAgentDetails(name, agent) {
