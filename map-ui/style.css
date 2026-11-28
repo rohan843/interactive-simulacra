@@ -49,14 +49,92 @@ button {
 }
 
 .app-header {
+  position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   min-width: 0;
+  overflow: hidden;
+  gap: 16px;
   padding: 0 18px;
   border-bottom: 1px solid var(--border);
   background: #111821;
+}
+
+.header-landscape {
+  position: absolute;
+  bottom: 0;
+  left: 47%;
+  width: min(60%, 640px);
+  height: 100%;
+  transform: translateX(-50%);
+}
+
+.header-landscape svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.header-landscape svg > g {
+  display: none;
+}
+
+.app-header[data-time-of-day="morning"] .landscape-morning,
+.app-header[data-time-of-day="afternoon"] .landscape-afternoon,
+.app-header[data-time-of-day="evening"] .landscape-evening,
+.app-header[data-time-of-day="night"] .landscape-night {
+  display: inline;
+}
+
+.landscape-far-hills {
+  fill: #3a5555;
+  opacity: 0.3;
+}
+
+.landscape-near-hills {
+  fill: #253b3c;
+  opacity: 0.45;
+}
+
+.landscape-ridge {
+  stroke: #668d7f;
+  opacity: 0.18;
+}
+
+.app-header[data-time-of-day="night"] .landscape-far-hills {
+  fill: #39445f;
+}
+
+.app-header[data-time-of-day="night"] .landscape-near-hills {
+  fill: #252e45;
+}
+
+.app-header[data-time-of-day="night"] .landscape-ridge {
+  stroke: #8290b2;
+}
+
+.brand,
+.header-right {
+  position: relative;
+}
+
+.app-header[data-time-of-day="morning"] {
+  background: radial-gradient(ellipse at 70% 115%, rgba(147, 125, 75, 0.22), transparent 55%), #111821;
+}
+
+.app-header[data-time-of-day="afternoon"] {
+  background: radial-gradient(ellipse at 70% 0%, rgba(136, 155, 110, 0.2), transparent 55%), #111821;
+}
+
+.app-header[data-time-of-day="evening"] {
+  background: radial-gradient(ellipse at 70% 115%, rgba(153, 85, 106, 0.24), transparent 55%), #111821;
+}
+
+.app-header[data-time-of-day="night"] {
+  background: radial-gradient(ellipse at 70% 0%, rgba(77, 95, 155, 0.25), transparent 55%), #111821;
 }
 
 .brand {
@@ -107,13 +185,50 @@ button {
   letter-spacing: 0.12em;
 }
 
+.header-right {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+}
+
+.simulation-clock {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 3px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.simulation-period {
+  color: #a7b9b6;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+#simulation-time {
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .header-meta {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 8px;
-  overflow: hidden;
   color: var(--muted);
   font-size: 11px;
+  white-space: nowrap;
+}
+
+#status {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -778,17 +893,6 @@ details[open] > summary .tree-caret {
   letter-spacing: 0.075em;
 }
 
-.opacity-badge {
-  flex: 0 0 auto;
-  padding: 4px 5px;
-  border: 1px solid rgba(97, 194, 162, 0.19);
-  border-radius: 4px;
-  background: var(--accent-soft);
-  color: #8ed8bd;
-  font-size: 8px;
-  letter-spacing: 0.035em;
-}
-
 .overlay-options {
   min-height: 0;
   flex: 1 1 auto;
@@ -830,38 +934,6 @@ details[open] > summary .tree-caret {
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.layer-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 8px 12px 14px;
-  padding: 10px;
-  border: 1px solid var(--border-soft);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.018);
-}
-
-.note-mark {
-  display: grid;
-  width: 15px;
-  height: 15px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid #5b7083;
-  border-radius: 50%;
-  color: #9fb0c1;
-  font-family: Georgia, serif;
-  font-size: 10px;
-  font-style: italic;
-}
-
-.layer-note p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 9px;
-  line-height: 1.5;
 }
 
 .status-bar {
@@ -1219,8 +1291,19 @@ details[open] > summary .tree-caret {
     height: 30px;
   }
 
+  .header-right {
+    gap: 10px;
+  }
+
   .header-meta {
-    max-width: 46%;
+    font-size: 10px;
+  }
+
+  .simulation-period {
+    font-size: 8px;
+  }
+
+  #simulation-time {
     font-size: 10px;
   }
 
@@ -1246,8 +1329,7 @@ details[open] > summary .tree-caret {
   }
 
   .layers-sidebar .pane-heading p,
-  .layers-sidebar .pane-heading .eyebrow,
-  .layer-note {
+  .layers-sidebar .pane-heading .eyebrow {
     display: none;
   }
 

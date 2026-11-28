@@ -58,6 +58,9 @@ const TILESETS = [
 // References to the surrounding HTML controls, outside Phaser's canvas.
 const statusElement = document.getElementById("status");
 const statusIndicator = document.querySelector(".live-indicator");
+const appHeader = document.querySelector(".app-header");
+const headerLandscape = document.querySelector(".header-landscape");
+const simulationTime = document.getElementById("simulation-time");
 const gameContainer = document.getElementById("game-container");
 const overlayOptions = document.getElementById("overlay-options");
 const locationTree = document.getElementById("location-tree");
@@ -178,6 +181,10 @@ function create() {
 
   tilemap = this.make.tilemap({ key: "ville-map" });
   const agents = this.cache.json.get("ui-state");
+  if (!updateSimulationTime(agents.sys_time)) {
+    showError("Invalid sys_time in ui-state.json");
+    return;
+  }
   // Positions are zero-based tile indices, not pixel coordinates.
   for (const [name, agent] of Object.entries(agents)) {
     if (!isAgentEntry(name, agent)) {
@@ -310,6 +317,29 @@ function create() {
     setZoom(mapCamera.zoom * (deltaY > 0 ? 0.9 : 1.1));
   });
 
+}
+
+// The JSON is a snapshot: the displayed time changes only when it is reloaded.
+function updateSimulationTime(timestamp) {
+  if (typeof timestamp !== "string" || !timestamp.trim()) {
+    return false;
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return false;
+  }
+  const hour = date.getHours();
+  const period = hour >= 6 && hour < 12 ? "morning"
+    : hour >= 12 && hour < 17 ? "afternoon"
+    : hour >= 17 && hour < 21 ? "evening" : "night";
+  appHeader.dataset.timeOfDay = period;
+  headerLandscape.title = period[0].toUpperCase() + period.slice(1);
+  simulationTime.dateTime = timestamp;
+  simulationTime.textContent = new Intl.DateTimeFormat(undefined, {
+    month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit"
+  }).format(date);
+  return true;
 }
 
 function clearHoveredAgent() {
@@ -731,7 +761,9 @@ function enablePaneResizing(handle, side, pane, minimum, maximum) {
   };
 
   const currentWidth = () => pane.getBoundingClientRect().width;
-  setWidth(currentWidth());
+  if (!pane.classList.contains("is-collapsed")) {
+    setWidth(currentWidth());
+  }
 
   handle.addEventListener("pointerdown", (event) => {
     if (pane.classList.contains("is-collapsed")) {
