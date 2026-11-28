@@ -86,6 +86,9 @@ const agentSearch = document.getElementById("agent-search");
 const agentEmpty = document.getElementById("agent-empty");
 const agentDialog = document.getElementById("agent-dialog");
 const agentDialogClose = document.getElementById("agent-dialog-close");
+const notesOpen = document.getElementById("notes-open");
+const notesDialog = document.getElementById("notes-dialog");
+const notesDialogClose = document.getElementById("notes-dialog-close");
 // All other map layers are treated as optional technical overlays.
 const VISUAL_LAYER_NAMES = new Set([
   "Bottom Ground",
@@ -185,14 +188,18 @@ function create() {
     showError("Invalid sys_time in ui-state.json");
     return;
   }
+  if (!Array.isArray(agents.notes_list) || !agents.notes_list.every((note) =>
+    note && typeof note.content === "string" && isValidTile(note.tile))) {
+    showError("Invalid notes_list in ui-state.json");
+    return;
+  }
   // Positions are zero-based tile indices, not pixel coordinates.
   for (const [name, agent] of Object.entries(agents)) {
     if (!isAgentEntry(name, agent)) {
       continue;
     }
     const tile = agent?.tile;
-    if (!tile || !Number.isInteger(tile.x) || !Number.isInteger(tile.y) ||
-        tile.x < 0 || tile.y < 0 || tile.x >= tilemap.width || tile.y >= tilemap.height) {
+    if (!isValidTile(tile)) {
       showError(`Invalid tile coordinates for ${name} in ui-state.json`);
       return;
     }
@@ -275,8 +282,10 @@ function create() {
   mapCamera = this.cameras.main;
   createLocationTree();
   createAgentList(agents);
+  createNotesList(agents);
   fitMap();
   enableControls();
+  notesOpen.disabled = false;
   setStatus(
     `Loaded ${tilemap.width} × ${tilemap.height} tiles · ${tilemap.layers.length} layers · ${tilemap.tilesets.length} tilesets`
   );
@@ -317,6 +326,11 @@ function create() {
     setZoom(mapCamera.zoom * (deltaY > 0 ? 0.9 : 1.1));
   });
 
+}
+
+function isValidTile(tile) {
+  return tile && Number.isInteger(tile.x) && Number.isInteger(tile.y) &&
+    tile.x >= 0 && tile.y >= 0 && tile.x < tilemap.width && tile.y < tilemap.height;
 }
 
 // The JSON is a snapshot: the displayed time changes only when it is reloaded.
@@ -460,6 +474,51 @@ function navigateToAgent(tile) {
     selectedLocation.classList.remove("selected");
     selectedLocation = null;
   }
+}
+
+function createNotesList(state) {
+  const worldList = document.getElementById("world-notes");
+  const privateList = document.getElementById("private-notes");
+  worldList.replaceChildren();
+  privateList.replaceChildren();
+
+  const addNote = (list, label, content, tile, actionLabel) => {
+    const item = document.createElement("li");
+    item.className = "notes-item";
+    const body = document.createElement("div");
+    body.className = "notes-item-content";
+    const heading = document.createElement("span");
+    heading.className = "notes-item-label";
+    heading.textContent = label;
+    const text = document.createElement("p");
+    text.textContent = content;
+    body.append(heading, text);
+    const goTo = createAgentAction(actionLabel, "M10 3v3M10 14v3M3 10h3M14 10h3", () => {
+      notesDialog.close();
+      navigateToAgent(tile);
+    });
+    const target = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    target.setAttribute("cx", "10");
+    target.setAttribute("cy", "10");
+    target.setAttribute("r", "4");
+    goTo.firstElementChild.append(target);
+    item.append(body, goTo);
+    list.append(item);
+  };
+
+  state.notes_list.forEach(({ tile, content }) => {
+    addNote(worldList, `Tile ${tile.x}, ${tile.y} (zero-based)`, content, tile,
+      `Go to note at tile ${tile.x}, ${tile.y}`);
+  });
+  Object.entries(state).filter(([name, agent]) => isAgentEntry(name, agent))
+    .forEach(([name, agent]) => {
+      const displayName = agentFilename(name).replaceAll("_", " ");
+      agent.pvt_notes.forEach((note) => {
+        addNote(privateList, displayName, note, agent.tile, `Go to ${displayName}`);
+      });
+    });
+  document.getElementById("world-notes-empty").hidden = worldList.children.length > 0;
+  document.getElementById("private-notes-empty").hidden = privateList.children.length > 0;
 }
 
 function showAgentDetails(name, agent) {
@@ -729,15 +788,21 @@ function enableControls() {
   placesButton.addEventListener("click", () => selectSection(false));
   agentsButton.addEventListener("click", () => selectSection(true));
   agentDialogClose.addEventListener("click", () => agentDialog.close());
+  notesOpen.addEventListener("click", () => {
+    notesDialog.showModal();
+    notesDialogClose.focus();
+  });
+  notesDialogClose.addEventListener("click", () => notesDialog.close());
   document.addEventListener("keydown", (event) => {
-    if (agentDialog.open && event.key === "Escape") {
+    const openDialog = agentDialog.open ? agentDialog : notesDialog.open ? notesDialog : null;
+    if (openDialog && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      agentDialog.close();
+      openDialog.close();
     }
   }, true);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "/" && !agentDialog.open &&
+    if (event.key === "/" && !agentDialog.open && !notesDialog.open &&
         !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) &&
         !document.activeElement.isContentEditable) {
       event.preventDefault();

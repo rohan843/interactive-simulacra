@@ -809,11 +809,17 @@ details[open] > summary .tree-caret {
   pointer-events: none;
 }
 
-.map-controls {
+.map-control-stack {
   position: absolute;
   z-index: 4;
   right: calc(var(--right-pane-width) + 22px);
   bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-controls {
   display: flex;
   width: 38px;
   flex-direction: column;
@@ -827,7 +833,7 @@ details[open] > summary .tree-caret {
   backdrop-filter: blur(10px);
 }
 
-.workbench.right-collapsed .map-controls {
+.workbench.right-collapsed .map-control-stack {
   right: 12px;
 }
 
@@ -1260,6 +1266,50 @@ details[open] > summary .tree-caret {
   font-size: 11px;
 }
 
+.notes-dialog h2 {
+  margin: 5px 0 0;
+  font-size: 19px;
+}
+
+.notes-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  background: var(--panel-raised);
+}
+
+.notes-item-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.notes-item-label {
+  display: block;
+  margin-bottom: 5px;
+  color: #a7c7bd;
+  font-size: 10px;
+}
+
+.notes-item p {
+  margin: 0;
+  color: #c8d3df;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 @media (max-width: 800px) {
   .workbench {
     --left-pane-width: clamp(170px, 28vw, 260px);
@@ -1359,7 +1409,7 @@ details[open] > summary .tree-caret {
     padding: 6px;
   }
 
-  .map-controls {
+  .map-control-stack {
     right: 8px;
     bottom: 8px;
   }

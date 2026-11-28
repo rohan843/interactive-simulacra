@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The Ville Map Workbench</title>
-    <link rel="stylesheet" href="style.css?v=12" />
+    <link rel="stylesheet" href="style.css?v=13" />
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.55.2/dist/phaser.min.js"></script>
-    <script src="viewer.js?v=11" defer></script>
+    <script src="viewer.js?v=12" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -129,23 +129,32 @@
         <main class="map-stage" aria-label="Map">
           <div id="game-container" class="map-frame">
             <div id="agent-tooltip" class="agent-tooltip" role="tooltip" hidden></div>
-            <div class="map-controls" role="group" aria-label="Map zoom controls">
-              <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M10 4v12M4 10h12" />
-                </svg>
-              </button>
-              <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M4 10h12" />
-                </svg>
-              </button>
-              <span class="control-divider" aria-hidden="true"></span>
-              <button id="fit-map" class="fit-button" type="button" aria-label="Fit map to view" title="Fit map to view">
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
-                </svg>
-              </button>
+            <div class="map-control-stack">
+              <div class="map-controls" role="group" aria-label="Map zoom controls">
+                <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M10 4v12M4 10h12" />
+                  </svg>
+                </button>
+                <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M4 10h12" />
+                  </svg>
+                </button>
+                <span class="control-divider" aria-hidden="true"></span>
+                <button id="fit-map" class="fit-button" type="button" aria-label="Fit map to view" title="Fit map to view">
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
+                  </svg>
+                </button>
+              </div>
+              <div class="map-controls">
+                <button id="notes-open" type="button" aria-label="Show notes" title="Show notes" disabled>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M5 2.5h7l3 3v12H5zM12 2.5v3h3M7.5 9h5M7.5 12h5M7.5 15h3" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
         </main>
@@ -233,6 +242,25 @@
         <h3 id="agent-notes-heading">PRIVATE NOTES</h3>
         <ul id="agent-dialog-notes" class="agent-dialog-notes"></ul>
         <p id="agent-dialog-no-notes" class="agent-dialog-no-notes" hidden>No private notes.</p>
+      </section>
+    </dialog>
+    <dialog id="notes-dialog" class="agent-dialog notes-dialog" aria-labelledby="notes-dialog-title">
+      <div class="agent-dialog-header">
+        <div>
+          <span class="eyebrow">THE VILLE</span>
+          <h2 id="notes-dialog-title">Notes</h2>
+        </div>
+        <button id="notes-dialog-close" class="agent-dialog-close" type="button" aria-label="Close notes" title="Close">×</button>
+      </div>
+      <section class="agent-dialog-section" aria-labelledby="world-notes-heading">
+        <h3 id="world-notes-heading">WORLD NOTES</h3>
+        <ul id="world-notes" class="notes-list"></ul>
+        <p id="world-notes-empty" class="agent-dialog-no-notes" hidden>No world notes.</p>
+      </section>
+      <section class="agent-dialog-section" aria-labelledby="private-notes-heading">
+        <h3 id="private-notes-heading">PRIVATE NOTES</h3>
+        <ul id="private-notes" class="notes-list"></ul>
+        <p id="private-notes-empty" class="agent-dialog-no-notes" hidden>No private notes.</p>
       </section>
     </dialog>
   </body>
