@@ -348,6 +348,50 @@ button {
   margin: 0 auto;
 }
 
+.navigation-content,
+.navigation-section {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.navigation-section[hidden] {
+  display: none;
+}
+
+.navigation-switch {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 3px;
+  margin: 0 12px 12px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #0e151e;
+}
+
+.navigation-switch button {
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.navigation-switch button:hover {
+  color: var(--text);
+}
+
+.navigation-switch button[aria-pressed="true"] {
+  background: var(--panel-hover);
+  color: #b7f0dc;
+}
+
 .search-box {
   display: flex;
   height: 34px;
@@ -502,6 +546,81 @@ details[open] > summary .tree-caret {
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.agent-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  margin: 0;
+  padding: 0 7px 12px;
+  list-style: none;
+  scrollbar-color: #344255 transparent;
+  scrollbar-width: thin;
+}
+
+.agent-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 5px;
+}
+
+.agent-row[hidden] {
+  display: none;
+}
+
+.agent-row:hover {
+  background: var(--panel-hover);
+}
+
+.agent-row-profile {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  image-rendering: pixelated;
+}
+
+.agent-row-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: #c8d3df;
+  font-size: 11px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.agent-row-action {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #91a0b2;
+  cursor: pointer;
+}
+
+.agent-row-action:hover,
+.agent-row-action:focus-visible {
+  border-color: var(--border);
+  background: var(--panel-raised);
+  color: var(--accent);
+}
+
+.agent-row-action svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
 }
 
 .empty-state {
@@ -942,6 +1061,131 @@ details[open] > summary .tree-caret {
 .location-table td {
   color: #d9e3ed;
   overflow-wrap: anywhere;
+}
+
+.agent-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 18px;
+  overflow: auto;
+  border: 1px solid #344556;
+  border-radius: 12px;
+  background: #141d28;
+  color: var(--text);
+  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.6);
+}
+
+.agent-dialog::backdrop {
+  background: rgba(3, 7, 12, 0.76);
+}
+
+.agent-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.agent-dialog-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.agent-dialog-close:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.agent-dialog-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid rgba(97, 194, 162, 0.18);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.agent-dialog-portrait {
+  display: grid;
+  width: 84px;
+  height: 84px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(97, 194, 162, 0.2);
+  border-radius: 8px;
+  background: #172a2c;
+}
+
+.agent-dialog-portrait img {
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+}
+
+.agent-dialog-identity h2 {
+  margin: 6px 0;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+.agent-dialog-tile {
+  color: #a7c7bd;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-dialog-section {
+  margin-top: 20px;
+}
+
+.agent-dialog-section h3 {
+  margin: 0 0 9px;
+  color: var(--faint);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.agent-dialog-activity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  background: var(--panel-raised);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.agent-dialog-emoji {
+  font-size: 22px;
+}
+
+.agent-dialog-notes {
+  margin: 0;
+  padding-left: 20px;
+  color: #c8d3df;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.agent-dialog-no-notes {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 @media (max-width: 800px) {

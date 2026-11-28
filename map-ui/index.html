@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The Ville Map Workbench</title>
-    <link rel="stylesheet" href="style.css?v=6" />
+    <link rel="stylesheet" href="style.css?v=7" />
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.55.2/dist/phaser.min.js"></script>
-    <script src="viewer.js?v=6" defer></script>
+    <script src="viewer.js?v=7" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -30,29 +30,48 @@
       </header>
 
       <div class="workbench">
-        <aside class="sidebar location-sidebar" aria-labelledby="places-heading">
+        <aside class="sidebar location-sidebar" aria-labelledby="navigation-heading">
           <div class="pane-heading">
             <div class="pane-heading-copy">
               <span class="eyebrow">NAVIGATION</span>
-              <h2 id="places-heading">Explore places</h2>
-              <p>Search and select a location to zoom in.</p>
+              <h2 id="navigation-heading">Explore places</h2>
+              <p id="navigation-description">Search and select a location to zoom in.</p>
             </div>
-            <button id="locations-toggle" class="pane-toggle" type="button" aria-label="Collapse locations pane" title="Collapse locations pane" aria-expanded="true" aria-controls="location-tree">
+            <button id="locations-toggle" class="pane-toggle" type="button" aria-label="Collapse locations pane" title="Collapse locations pane" aria-expanded="true" aria-controls="navigation-content">
               <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path d="m13 4-6 6 6 6" />
               </svg>
             </button>
           </div>
-          <label class="search-box">
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="8.7" cy="8.7" r="5.6" />
-              <path d="m13 13 4 4" />
-            </svg>
-            <input id="location-search" type="search" placeholder="Search places…" autocomplete="off" />
-            <kbd>/</kbd>
-          </label>
-          <div id="location-tree" class="location-tree" role="tree" aria-label="Map locations"></div>
-          <p id="location-empty" class="empty-state" hidden>No places match that search.</p>
+          <div id="navigation-content" class="navigation-content">
+            <nav class="navigation-switch" aria-label="Navigation section">
+              <button id="places-section-button" type="button" aria-pressed="true" aria-controls="places-section">Places</button>
+              <button id="agents-section-button" type="button" aria-pressed="false" aria-controls="agents-section">Agents</button>
+            </nav>
+            <section id="places-section" class="navigation-section" aria-label="Explore places">
+              <label class="search-box">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="8.7" cy="8.7" r="5.6" />
+                  <path d="m13 13 4 4" />
+                </svg>
+                <input id="location-search" type="search" aria-label="Search places" placeholder="Search places…" autocomplete="off" />
+                <kbd>/</kbd>
+              </label>
+              <div id="location-tree" class="location-tree" role="tree" aria-label="Map locations"></div>
+              <p id="location-empty" class="empty-state" hidden>No places match that search.</p>
+            </section>
+            <section id="agents-section" class="navigation-section" aria-label="Explore agents" hidden>
+              <label class="search-box">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="8.7" cy="8.7" r="5.6" />
+                  <path d="m13 13 4 4" />
+                </svg>
+                <input id="agent-search" type="search" aria-label="Search agents" placeholder="Search agents…" autocomplete="off" />
+              </label>
+              <ul id="agent-list" class="agent-list" aria-label="Agents"></ul>
+              <p id="agent-empty" class="empty-state" hidden>No agents match that search.</p>
+            </section>
+          </div>
           <div class="pane-footnote">WORLD <span>THE VILLE</span></div>
         </aside>
 
@@ -146,5 +165,31 @@
         </div>
       </footer>
     </div>
+    <dialog id="agent-dialog" class="agent-dialog" aria-labelledby="agent-dialog-name">
+      <div class="agent-dialog-header">
+        <span class="eyebrow">AGENT PROFILE</span>
+        <button id="agent-dialog-close" class="agent-dialog-close" type="button" aria-label="Close agent profile" title="Close">×</button>
+      </div>
+      <div class="agent-dialog-identity">
+        <div class="agent-dialog-portrait"><img id="agent-dialog-profile" alt="" /></div>
+        <div>
+          <span class="eyebrow">THE VILLE · RESIDENT</span>
+          <h2 id="agent-dialog-name"></h2>
+          <span id="agent-dialog-tile" class="agent-dialog-tile"></span>
+        </div>
+      </div>
+      <section class="agent-dialog-section" aria-labelledby="agent-action-heading">
+        <h3 id="agent-action-heading">CURRENT ACTIVITY</h3>
+        <div class="agent-dialog-activity">
+          <span id="agent-dialog-emoji" class="agent-dialog-emoji"></span>
+          <span id="agent-dialog-action"></span>
+        </div>
+      </section>
+      <section class="agent-dialog-section" aria-labelledby="agent-notes-heading">
+        <h3 id="agent-notes-heading">PRIVATE NOTES</h3>
+        <ul id="agent-dialog-notes" class="agent-dialog-notes"></ul>
+        <p id="agent-dialog-no-notes" class="agent-dialog-no-notes" hidden>No private notes.</p>
+      </section>
+    </dialog>
   </body>
 </html>

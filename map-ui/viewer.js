@@ -78,6 +78,11 @@ const hoverAgentName = document.getElementById("hover-agent-name");
 const hoverAgentProfile = document.getElementById("hover-agent-profile");
 const hoverAgentDescription = document.getElementById("hover-agent-description");
 const agentTooltip = document.getElementById("agent-tooltip");
+const agentList = document.getElementById("agent-list");
+const agentSearch = document.getElementById("agent-search");
+const agentEmpty = document.getElementById("agent-empty");
+const agentDialog = document.getElementById("agent-dialog");
+const agentDialogClose = document.getElementById("agent-dialog-close");
 // All other map layers are treated as optional technical overlays.
 const VISUAL_LAYER_NAMES = new Set([
   "Bottom Ground",
@@ -133,6 +138,12 @@ function agentFilename(name) {
   ).join("_");
 }
 
+function isAgentEntry(name, value) {
+  return name !== "sys_time" && name !== "notes_list" &&
+    value && typeof value === "object" && value.tile &&
+    typeof value.emoji === "string" && typeof value.action_desc === "string";
+}
+
 // Queue all files before creating the scene; any failed load prevents setup.
 function preload() {
   this.load.on("loaderror", (file) => {
@@ -169,14 +180,18 @@ function create() {
   const agents = this.cache.json.get("ui-state");
   // Positions are zero-based tile indices, not pixel coordinates.
   for (const [name, agent] of Object.entries(agents)) {
+    if (!isAgentEntry(name, agent)) {
+      continue;
+    }
     const tile = agent?.tile;
     if (!tile || !Number.isInteger(tile.x) || !Number.isInteger(tile.y) ||
         tile.x < 0 || tile.y < 0 || tile.x >= tilemap.width || tile.y >= tilemap.height) {
       showError(`Invalid tile coordinates for ${name} in ui-state.json`);
       return;
     }
-    if (typeof agent.emoji !== "string" || typeof agent.action_desc !== "string") {
-      showError(`Invalid emoji or action description for ${name} in ui-state.json`);
+    if (typeof agent.emoji !== "string" || typeof agent.action_desc !== "string" ||
+        !Array.isArray(agent.pvt_notes) || !agent.pvt_notes.every((note) => typeof note === "string")) {
+      showError(`Invalid emoji, action description or private notes for ${name} in ui-state.json`);
       return;
     }
   }
@@ -218,7 +233,7 @@ function create() {
 
   // Center each sprite on its tile. Frame 1 is the middle frame of the
   // downward-facing row (standing); depth 1000 draws agents over map layers.
-  Object.entries(agents).forEach(([name, { tile, emoji, action_desc }]) => {
+  Object.entries(agents).filter(([name, agent]) => isAgentEntry(name, agent)).forEach(([name, { tile, emoji, action_desc }]) => {
     const x = (tile.x + 0.5) * tilemap.tileWidth;
     const y = (tile.y + 0.5) * tilemap.tileHeight;
     const sprite = this.add.sprite(
@@ -252,6 +267,7 @@ function create() {
 
   mapCamera = this.cameras.main;
   createLocationTree();
+  createAgentList(agents);
   fitMap();
   enableControls();
   setStatus(
@@ -317,6 +333,121 @@ function positionAgentTooltip(pointer) {
     ? below : Math.max(0, pointer.y - agentTooltip.offsetHeight - 8);
   agentTooltip.style.left = `${left}px`;
   agentTooltip.style.top = `${top}px`;
+}
+
+// Keep the agent list and dialog tied to the same snapshot used by the sprites.
+function createAgentList(agents) {
+  agentList.replaceChildren();
+  const entries = Object.entries(agents).filter(([name, agent]) => isAgentEntry(name, agent)).map(([name, agent]) => {
+    const displayName = agentFilename(name).replaceAll("_", " ");
+    const row = document.createElement("li");
+    row.className = "agent-row";
+
+    const image = document.createElement("img");
+    image.className = "agent-row-profile";
+    image.src = `characters/profile/${agentFilename(name)}.png`;
+    image.alt = "";
+
+    const label = document.createElement("span");
+    label.className = "agent-row-name";
+    label.textContent = displayName;
+    label.title = displayName;
+
+    const goTo = createAgentAction(
+      `Go to ${displayName}`,
+      "M10 3v3M10 14v3M3 10h3M14 10h3",
+      () => navigateToAgent(agent.tile)
+    );
+    const target = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    target.setAttribute("cx", "10");
+    target.setAttribute("cy", "10");
+    target.setAttribute("r", "4");
+    goTo.firstElementChild.append(target);
+
+    const details = createAgentAction(
+      `Show ${displayName} profile`,
+      "M10 9v4M10 6h.01",
+      () => showAgentDetails(name, agent)
+    );
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", "10");
+    circle.setAttribute("cy", "10");
+    circle.setAttribute("r", "7");
+    details.firstElementChild.prepend(circle);
+
+    row.append(image, label, goTo, details);
+    agentList.append(row);
+    return { name: displayName.toLocaleLowerCase(), row };
+  });
+
+  agentSearch.addEventListener("input", () => {
+    const query = agentSearch.value.trim().toLocaleLowerCase();
+    let visible = 0;
+    entries.forEach((entry) => {
+      const matches = entry.name.includes(query);
+      entry.row.hidden = !matches;
+      if (matches) visible += 1;
+    });
+    agentList.hidden = visible === 0;
+    agentEmpty.hidden = visible !== 0;
+  });
+}
+
+function createAgentAction(label, path, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "agent-row-action";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 20 20");
+  icon.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  line.setAttribute("d", path);
+  icon.append(line);
+  button.append(icon);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function navigateToAgent(tile) {
+  const frame = gameContainer.getBoundingClientRect();
+  const sidebar = layersSidebar.getBoundingClientRect();
+  let visibleWidth = sidebar.width > 0 && sidebar.left < frame.right
+    ? Math.max(0, sidebar.left - frame.left) : mapCamera.width;
+  if (visibleWidth < 160 && !layersSidebar.classList.contains("is-collapsed")) {
+    setPaneCollapsed("right", layersSidebar, layersToggle, "layers");
+    visibleWidth = mapCamera.width;
+  }
+
+  // Fit roughly 30 by 20 tiles in the unobscured map area.
+  setZoom(Math.min(visibleWidth / (30 * tilemap.tileWidth),
+    mapCamera.height / (20 * tilemap.tileHeight), 1.25));
+  mapCamera.centerOn((tile.x + 0.5) * tilemap.tileWidth,
+    (tile.y + 0.5) * tilemap.tileHeight);
+  mapCamera.scrollX += (mapCamera.width - visibleWidth) / (2 * mapCamera.zoom);
+  if (selectedLocation) {
+    selectedLocation.classList.remove("selected");
+    selectedLocation = null;
+  }
+}
+
+function showAgentDetails(name, agent) {
+  document.getElementById("agent-dialog-name").textContent = agentFilename(name).replaceAll("_", " ");
+  document.getElementById("agent-dialog-profile").src = `characters/profile/${agentFilename(name)}.png`;
+  document.getElementById("agent-dialog-tile").textContent = `Tile ${agent.tile.x}, ${agent.tile.y} (zero-based)`;
+  document.getElementById("agent-dialog-emoji").textContent = agent.emoji;
+  document.getElementById("agent-dialog-action").textContent = agent.action_desc;
+  const notes = document.getElementById("agent-dialog-notes");
+  notes.replaceChildren();
+  agent.pvt_notes.forEach((note) => {
+    const item = document.createElement("li");
+    item.textContent = note;
+    notes.append(item);
+  });
+  document.getElementById("agent-dialog-no-notes").hidden = agent.pvt_notes.length > 0;
+  agentDialog.showModal();
+  agentDialogClose.focus();
 }
 
 // Phaser stores each map layer as rows of tiles; this returns that grid.
@@ -553,10 +684,34 @@ function enableControls() {
     setLocationPanelOpen(false);
   });
   locationSearch.addEventListener("input", filterLocationTree);
+  const placesButton = document.getElementById("places-section-button");
+  const agentsButton = document.getElementById("agents-section-button");
+  const selectSection = (showAgents) => {
+    document.getElementById("places-section").hidden = showAgents;
+    document.getElementById("agents-section").hidden = !showAgents;
+    placesButton.setAttribute("aria-pressed", String(!showAgents));
+    agentsButton.setAttribute("aria-pressed", String(showAgents));
+    document.getElementById("navigation-heading").textContent = showAgents ? "Explore agents" : "Explore places";
+    document.getElementById("navigation-description").textContent = showAgents
+      ? "Find a resident or view their profile."
+      : "Search and select a location to zoom in.";
+  };
+  placesButton.addEventListener("click", () => selectSection(false));
+  agentsButton.addEventListener("click", () => selectSection(true));
+  agentDialogClose.addEventListener("click", () => agentDialog.close());
   document.addEventListener("keydown", (event) => {
-    if (event.key === "/" && document.activeElement !== locationSearch) {
+    if (agentDialog.open && event.key === "Escape") {
       event.preventDefault();
-      locationSearch.focus();
+      event.stopPropagation();
+      agentDialog.close();
+    }
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "/" && !agentDialog.open &&
+        !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) &&
+        !document.activeElement.isContentEditable) {
+      event.preventDefault();
+      (document.getElementById("agents-section").hidden ? locationSearch : agentSearch).focus();
     }
   });
 }
