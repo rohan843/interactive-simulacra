@@ -74,6 +74,10 @@ const locationToggle = document.getElementById("location-toggle");
 const locationPanel = document.getElementById("map-hover-info");
 const locationClose = document.getElementById("location-close");
 const locationSummary = document.getElementById("location-summary");
+const hoverAgentName = document.getElementById("hover-agent-name");
+const hoverAgentProfile = document.getElementById("hover-agent-profile");
+const hoverAgentDescription = document.getElementById("hover-agent-description");
+const agentTooltip = document.getElementById("agent-tooltip");
 // All other map layers are treated as optional technical overlays.
 const VISUAL_LAYER_NAMES = new Set([
   "Bottom Ground",
@@ -123,6 +127,12 @@ const config = {
 
 const game = new Phaser.Game(config);
 
+function agentFilename(name) {
+  return name.split(" ").map((word) =>
+    word[0].toUpperCase() + word.slice(1)
+  ).join("_");
+}
+
 // Queue all files before creating the scene; any failed load prevents setup.
 function preload() {
   this.load.on("loaderror", (file) => {
@@ -136,13 +146,12 @@ function preload() {
   // Convert "arthur burton" to Arthur_Burton.png. Each sheet is a grid of
   // 32×32 frames; the state file uses the same lowercase name as the key.
   AGENT_NAMES.forEach((name) => {
-    const filename = name.split(" ").map((word) =>
-      word[0].toUpperCase() + word.slice(1)
-    ).join("_");
+    const filename = agentFilename(name);
     this.load.spritesheet(`agent:${name}`, `characters/${filename}.png`, {
       frameWidth: 32,
       frameHeight: 32
     });
+    this.load.image("speech-bubble", "speech_bubble/v3.png");
   });
   this.load.tilemapTiledJSON("ville-map", MAP_URL);
   this.load.json("location-metadata", LOCATION_METADATA_URL);
@@ -164,6 +173,10 @@ function create() {
     if (!tile || !Number.isInteger(tile.x) || !Number.isInteger(tile.y) ||
         tile.x < 0 || tile.y < 0 || tile.x >= tilemap.width || tile.y >= tilemap.height) {
       showError(`Invalid tile coordinates for ${name} in ui-state.json`);
+      return;
+    }
+    if (typeof agent.emoji !== "string" || typeof agent.action_desc !== "string") {
+      showError(`Invalid emoji or action description for ${name} in ui-state.json`);
       return;
     }
   }
@@ -205,13 +218,36 @@ function create() {
 
   // Center each sprite on its tile. Frame 1 is the middle frame of the
   // downward-facing row (standing); depth 1000 draws agents over map layers.
-  Object.entries(agents).forEach(([name, { tile }]) => {
-    this.add.sprite(
-      (tile.x + 0.5) * tilemap.tileWidth,
-      (tile.y + 0.5) * tilemap.tileHeight,
+  Object.entries(agents).forEach(([name, { tile, emoji, action_desc }]) => {
+    const x = (tile.x + 0.5) * tilemap.tileWidth;
+    const y = (tile.y + 0.5) * tilemap.tileHeight;
+    const sprite = this.add.sprite(
+      x,
+      y,
       `agent:${name}`,
       1
-    ).setScale(1.25).setDepth(1000);
+    ).setScale(1.25).setDepth(1000).setInteractive();
+    const bubble = this.add.image(x, y - 35, "speech-bubble")
+      .setDisplaySize(48, 28).setDepth(1001).setInteractive();
+    // Center the smaller text within the bubble body, above its tail.
+    this.add.text(x, y - 39, emoji, {
+      fontFamily: '"Segoe UI Emoji", sans-serif',
+      fontSize: "12px"
+    }).setOrigin(0.5).setDepth(1002);
+
+    const showAgent = (pointer) => {
+      hoverAgentName.textContent = agentFilename(name).replaceAll("_", " ");
+      hoverAgentProfile.src = `characters/profile/${agentFilename(name)}.png`;
+      hoverAgentProfile.hidden = false;
+      hoverAgentDescription.textContent = action_desc;
+      agentTooltip.textContent = action_desc;
+      agentTooltip.hidden = false;
+      positionAgentTooltip(pointer);
+    };
+    [sprite, bubble].forEach((object) => {
+      object.on("pointerover", showAgent);
+      object.on("pointerout", clearHoveredAgent);
+    });
   });
 
   mapCamera = this.cameras.main;
@@ -243,17 +279,44 @@ function create() {
       dragPosition = { x: pointer.x, y: pointer.y };
     }
     updateHoverInfo(pointer);
+    if (!agentTooltip.hidden) {
+      positionAgentTooltip(pointer);
+    }
   });
 
   this.input.on("gameout", () => {
     isDragging = false;
     gameContainer.classList.remove("is-dragging");
+    clearHoveredAgent();
   });
 
   this.input.on("wheel", (_pointer, _objects, _deltaX, deltaY) => {
     setZoom(mapCamera.zoom * (deltaY > 0 ? 0.9 : 1.1));
   });
 
+}
+
+function clearHoveredAgent() {
+  hoverAgentName.textContent = "—";
+  hoverAgentProfile.hidden = true;
+  hoverAgentProfile.removeAttribute("src");
+  hoverAgentDescription.textContent = "";
+  agentTooltip.hidden = true;
+  agentTooltip.textContent = "";
+}
+
+function positionAgentTooltip(pointer) {
+  const frame = gameContainer.getBoundingClientRect();
+  const sidebar = layersSidebar.getBoundingClientRect();
+  const visibleWidth = sidebar.width > 0 && sidebar.left < frame.right
+    ? Math.max(0, sidebar.left - frame.left - 8) : gameContainer.clientWidth;
+  agentTooltip.style.maxWidth = `${Math.max(0, Math.min(240, visibleWidth - 16))}px`;
+  const left = Math.max(0, Math.min(pointer.x + 12, visibleWidth - agentTooltip.offsetWidth));
+  const below = pointer.y + 16;
+  const top = below + agentTooltip.offsetHeight <= gameContainer.clientHeight
+    ? below : Math.max(0, pointer.y - agentTooltip.offsetHeight - 8);
+  agentTooltip.style.left = `${left}px`;
+  agentTooltip.style.top = `${top}px`;
 }
 
 // Phaser stores each map layer as rows of tiles; this returns that grid.
