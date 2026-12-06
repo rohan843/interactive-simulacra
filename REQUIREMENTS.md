@@ -171,8 +171,9 @@ marked as:
 ### 3.2 Planned recorded-state data
 
 The current file-based requirements above remain in effect until the server
-and database are implemented. The proposed schema and relationships are
-documented in [ARCHITECTURE.md](./ARCHITECTURE.md).
+and database are implemented. The schema and relationships are documented in
+[ARCHITECTURE.md](./ARCHITECTURE.md); the DuckDB DDL is in
+[schema.sql](./simulation-db/schema.sql).
 
 | ID | Requirement | Status |
 | --- | --- | --- |
@@ -186,7 +187,8 @@ documented in [ARCHITECTURE.md](./ARCHITECTURE.md).
 | DAT-16 | Enforce `parent_run_id < child_run_id` with a database check for every branch, guarding against violations of the simulation's run-ID rule and preventing self-parenting and ancestry cycles. | 🔜 |
 | DAT-17 | A branched run has its own potentially modified, complete starting state; its parent link is provenance and does not implicitly copy or display parent snapshots. Viewing a run shows only its snapshots. | 🔜 |
 | DAT-18 | Insert the parent snapshot and child run before their branch record. Keep run creation consistent on failure so an intended branch is not left appearing to be an original run. | 🔜 |
-| DAT-19 | Design the one-time simulation-output ingestion workflow later. The exact timestamp representation and epoch mapping remain to be decided. | 🔜 |
+| DAT-19 | Design the one-time simulation-output ingestion workflow later, including map-bounds validation. The timestamp epoch mapping remains to be decided. | 🔜 |
+| DAT-20 | Provide DuckDB DDL for the recorded-state schema, using a timezone-free `TIMESTAMP` for simulation time and constraints for keys, references, non-negative coordinates, note placement and parent-run ordering. | ✅ |
 
 ### 3.3 Map and asset files
 

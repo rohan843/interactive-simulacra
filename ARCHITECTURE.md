@@ -1,8 +1,9 @@
 # System architecture
 
 The target system is a viewer for **recorded simulation output**, not a
-controller or real-time monitor for the simulation. The server, DuckDB database
-and API described below are **planned**, not implemented. Today the browser
+controller or real-time monitor for the simulation. The server, populated
+DuckDB database and API described below are **planned**, not implemented. The
+database DDL is available in [schema.sql](./simulation-db/schema.sql). Today the browser
 loads [ui-state.json](./map-ui/ui-state.json) as a static snapshot; editing it
 requires a page reload.
 
@@ -36,11 +37,12 @@ flowchart LR
 - Streaming or incremental delivery for large recordings can be considered
   later; it is not a requirement for viewing a live simulation.
 
-## 2. Proposed database schema
+## 2. Database schema
 
-The diagram describes logical entities and relationships, not an implemented
-schema. `PK` marks primary-key columns and `FK` marks foreign-key columns.
-Types, exact DDL and migrations remain to be designed.
+The diagram describes the entities and relationships defined in
+[schema.sql](./simulation-db/schema.sql). `PK` marks primary-key columns and
+`FK` marks foreign-key columns. It uses logical type names; the SQL file defines
+the exact DuckDB types. A populated database and migrations remain to be built.
 
 ```mermaid
 erDiagram
@@ -132,9 +134,9 @@ are required. The branch table has no nullable parent fields.
   zero-based and define playback order within a run. `sys_time` is recorded per
   snapshot; intervals may vary and are not derived from the sequence. Time is
   Unix-like, with one global simulation timezone: 6 AM corresponds to sunrise
-  in February. No specific real-world timezone or location is required. The
-  exact timestamp representation and epoch mapping, and whether sequence gaps
-  or repeated times are permitted, are not yet decided.
+  in February. No specific real-world timezone or location is required.
+  `sys_time` uses DuckDB `TIMESTAMP` without a timezone; its epoch mapping,
+  and whether sequence gaps or repeated times are permitted, are not yet decided.
 - Every snapshot represents its own complete state, even when immutable text is
   shared. Changes or branching must not alter earlier snapshot states. Atomic
   snapshot writes and completeness validation are needed; a primary key alone
@@ -142,15 +144,17 @@ are required. The branch table has no nullable parent fields.
 - Agent names identify agents and must be distinct and stable. The existing
   UI-state JSON uses lowercase names; the exact normalization rule remains to
   be specified. Each agent-state row records the UI fields for one snapshot.
+  Coordinates are non-negative; validation against map bounds is deferred to
+  ingestion.
 - A note ID identifies a physical note across snapshots and branches. A note's
   text is immutable, including after a transfer. Distinct notes may share the
   same text. A note may exist in `notes` without appearing in a snapshot.
 - The placement primary key permits **at most one** placement of a note in a
   snapshot. A check constraint must enforce exactly one placement form:
   `agent_name` is non-null and both coordinates are null, **or** `agent_name`
-  is null and both coordinates are non-null. The agent foreign key ensures a
-  holder is present in that snapshot. Note lifecycle rules and which notes must
-  appear in each snapshot remain undecided.
+  is null and both coordinates are non-null and non-negative. The agent foreign
+  key ensures a holder is present in that snapshot. Note lifecycle rules and
+  which notes must appear in each snapshot remain undecided.
 - Text is stored once per hash and shared by reference. Define a stable hash
   algorithm and encoding before implementation, and check that existing text
   matches on a hash collision. DuckDB compression is internal; no application
@@ -168,7 +172,8 @@ are required. The branch table has no nullable parent fields.
 The branch table avoids the circular table-definition dependency between runs
 and snapshots. A minimal test with DuckDB 2.0.1 confirmed that both branch
 foreign keys can be created and that a missing parent snapshot is rejected.
-The complete schema and creation workflow remain to be implemented and tested.
+The schema DDL is implemented; the complete ingestion workflow remains to be
+implemented and tested.
 The simulation is expected to follow the parent-ID ordering rule; the database
 check guards against violations. A one-time ingestion workflow will be designed
 later.
