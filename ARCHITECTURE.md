@@ -3,9 +3,20 @@
 The target system is a viewer for **recorded simulation output**, not a
 controller or real-time monitor for the simulation. The server, populated
 DuckDB database and API described below are **planned**, not implemented. The
-database DDL is available in [schema.sql](./simulation-db/schema.sql). Today the browser
-loads [ui-state.json](./map-ui/ui-state.json) as a static snapshot; editing it
-requires a page reload.
+database DDL is available in [schema.sql](./simulation-db/schema.sql). An empty
+local database has been initialized at `simulation-db/simulation.duckdb`; it is
+Git-ignored and is not included in clones. Today the browser loads
+[ui-state.json](./map-ui/ui-state.json) as a static snapshot; editing it requires
+a page reload.
+
+The local database was created using DuckDB 2.0.1 in the project virtual
+environment. From the project folder, install that version if needed and inspect
+the database read-only with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install duckdb==2.0.1
+.\.venv\Scripts\python.exe -c "import duckdb; c = duckdb.connect(r'simulation-db\simulation.duckdb', read_only=True); print(c.execute('SHOW TABLES').fetchall()); c.close()"
+```
 
 ## 1. Planned system overview
 
