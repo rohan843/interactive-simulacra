@@ -1,1 +1,26 @@
 .venv/
+
+# Database files and their journal/temporary files, in any directory.
+*.db
+*.db3
+*.sqlite
+*.sqlite3
+*.duckdb
+*.mdb
+*.accdb
+*.db-wal
+*.db-shm
+*.db-journal
+*.db.wal
+*.db.tmp/
+*.db3-wal
+*.db3-shm
+*.db3-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.duckdb.wal
+*.duckdb.tmp/
