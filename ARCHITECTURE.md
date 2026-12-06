@@ -130,9 +130,11 @@ are required. The branch table has no nullable parent fields.
   the complete workflow against the chosen DuckDB version.
 - A snapshot is identified by `(run_id, snapshot_sequence)`. Sequences are
   zero-based and define playback order within a run. `sys_time` is recorded per
-  snapshot; intervals may vary and are not derived from the sequence. Timestamp
-  timezone interpretation and whether sequence gaps or repeated times are
-  permitted are not yet decided.
+  snapshot; intervals may vary and are not derived from the sequence. Time is
+  Unix-like, with one global simulation timezone: 6 AM corresponds to sunrise
+  in February. No specific real-world timezone or location is required. The
+  exact timestamp representation and epoch mapping, and whether sequence gaps
+  or repeated times are permitted, are not yet decided.
 - Every snapshot represents its own complete state, even when immutable text is
   shared. Changes or branching must not alter earlier snapshot states. Atomic
   snapshot writes and completeness validation are needed; a primary key alone
@@ -167,6 +169,9 @@ The branch table avoids the circular table-definition dependency between runs
 and snapshots. A minimal test with DuckDB 2.0.1 confirmed that both branch
 foreign keys can be created and that a missing parent snapshot is rejected.
 The complete schema and creation workflow remain to be implemented and tested.
+The simulation is expected to follow the parent-ID ordering rule; the database
+check guards against violations. A one-time ingestion workflow will be designed
+later.
 
 ### UI-state projection
 
