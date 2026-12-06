@@ -150,6 +150,8 @@ marked as:
 | PLN-03 | The UI refreshes from updated state (new snapshot per time step) without a page reload; the details of the refresh are still to be designed. | 🔜 |
 | PLN-04 | Refactor toward a **UI frontend ⇄ server ⇄ simulation logs database** pattern. | 🔜 |
 | PLN-05 | Full responsive behavior beyond the current basic rules. | 🔜 |
+| PLN-06 | The Python server serves the UI and assets over HTTP and supplies recorded snapshot data through an API. The simulation runs separately; the viewer is not a live simulation monitor or controller. | 🔜 |
+| PLN-07 | Store completed simulation recordings in server-side DuckDB. The server queries the database and sends requested data, not the whole database, to the UI. | 🔜 |
 
 ## 3. Data requirements
 
@@ -166,7 +168,22 @@ marked as:
 | DAT-07 | Invalid data (bad `sys_time`, bad tile, wrong types, bad `notes_list`) stops loading and shows an error message in the header status. | ✅ |
 | DAT-08 | The state file is requested with a cache-busting query on each page load, so edits show up after a reload. | ✅ |
 
-### 3.2 Map and asset files
+### 3.2 Planned recorded-state data
+
+The current file-based requirements above remain in effect until the server
+and database are implemented. The proposed schema and relationships are
+documented in [ARCHITECTURE.md](./ARCHITECTURE.md).
+
+| ID | Requirement | Status |
+| --- | --- | --- |
+| DAT-09 | Identify each run uniquely. A branch references its parent snapshot but has its own potentially modified starting state. Viewing a run shows only its snapshots. | 🔜 |
+| DAT-10 | Identify snapshots by run and zero-based sequence; store simulation time on each snapshot without assuming a fixed interval. Each snapshot resolves to its own complete state. | 🔜 |
+| DAT-11 | Use distinct, stable agent names as identities and record each snapshot's agent UI state. | 🔜 |
+| DAT-12 | Give each physical note an identity and immutable text. Each note has at most one placement per snapshot: an agent or a world tile, never both. | 🔜 |
+| DAT-13 | Share identical note text by hash; rely on DuckDB's internal compression rather than application-level decompression. | 🔜 |
+| DAT-14 | Reconstruct the existing UI-state JSON shape from the selected snapshot. Note ordering and lifecycle completeness rules remain to be decided. | 🔜 |
+
+### 3.3 Map and asset files
 
 | ID | Requirement | Status |
 | --- | --- | --- |
