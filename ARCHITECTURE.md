@@ -45,18 +45,21 @@ Types, exact DDL and migrations remain to be designed.
 ```mermaid
 erDiagram
     SIMULATION_RUNS {
-        id run_id PK
+        integer run_id PK
         string run_name
-        id parent_run_id FK "nullable"
-        integer parent_snapshot_sequence FK "nullable"
     }
     SNAPSHOTS {
-        id run_id PK, FK
+        integer run_id PK, FK
         integer snapshot_sequence PK
         timestamp sys_time
     }
+    RUN_BRANCHES {
+        integer child_run_id PK, FK
+        integer parent_run_id FK
+        integer parent_snapshot_sequence FK
+    }
     SNAPSHOT_AGENT_STATES {
-        id run_id PK, FK
+        integer run_id PK, FK
         integer snapshot_sequence PK, FK
         string agent_name PK
         integer tile_x
@@ -65,7 +68,7 @@ erDiagram
         string action_desc
     }
     SNAPSHOT_NOTE_STATES {
-        id run_id PK, FK
+        integer run_id PK, FK
         integer snapshot_sequence PK, FK
         id note_id PK, FK
         string agent_name FK "nullable"
@@ -82,7 +85,8 @@ erDiagram
     }
 
     SIMULATION_RUNS ||--o{ SNAPSHOTS : contains
-    SNAPSHOTS o|--o{ SIMULATION_RUNS : "parent of branch"
+    SIMULATION_RUNS ||--o| RUN_BRANCHES : "child run"
+    SNAPSHOTS ||--o{ RUN_BRANCHES : "parent snapshot"
     SNAPSHOTS ||--o{ SNAPSHOT_AGENT_STATES : records
     SNAPSHOTS ||--o{ SNAPSHOT_NOTE_STATES : records
     SNAPSHOT_AGENT_STATES o|--o{ SNAPSHOT_NOTE_STATES : "holds when placed with agent"
@@ -94,25 +98,36 @@ erDiagram
 
 | Table | Primary key | Foreign keys |
 | --- | --- | --- |
-| `simulation_runs` | `run_id` | `(parent_run_id, parent_snapshot_sequence)` references `snapshots(run_id, snapshot_sequence)` when present |
+| `simulation_runs` | `run_id` | None |
 | `snapshots` | `(run_id, snapshot_sequence)` | `run_id` references `simulation_runs(run_id)` |
+| `run_branches` | `child_run_id` | `child_run_id` references `simulation_runs(run_id)`; `(parent_run_id, parent_snapshot_sequence)` references `snapshots(run_id, snapshot_sequence)` |
 | `snapshot_agent_states` | `(run_id, snapshot_sequence, agent_name)` | `(run_id, snapshot_sequence)` references `snapshots` |
 | `snapshot_note_states` | `(run_id, snapshot_sequence, note_id)` | `(run_id, snapshot_sequence)` references `snapshots`; `note_id` references `notes`; `(run_id, snapshot_sequence, agent_name)` references `snapshot_agent_states` when held by an agent |
 | `notes` | `note_id` | `note_text_hash` references `text_data_table(text_hash)` |
 | `text_data_table` | `text_hash` | None |
 
-All columns are required except `parent_run_id`, `parent_snapshot_sequence`,
-`agent_name`, `tile_x` and `tile_y` as marked in the diagram. The last three
-are nullable only in `snapshot_note_states`; agent-state coordinates are
-required.
+All columns are required except `agent_name`, `tile_x` and `tile_y` in
+`snapshot_note_states`, as marked in the diagram; agent-state coordinates
+are required. The branch table has no nullable parent fields.
 
 ### Invariants and semantics
 
-- `run_id` is system-wide unique. Each run is its own timeline; viewing a run
-  shows only its snapshots. Both parent fields are null for an original run or
-  together reference a snapshot from which a new run was derived. A branch's
-  starting state is its own state and may differ from its parent. Insert the
-  parent run and snapshot before a child run.
+- Run IDs are system-wide unique numeric IDs, allocated incrementally starting
+  at 0. Allocation and imports must preserve the ordering rule below.
+- Each run is its own timeline; viewing a run shows only its snapshots. An
+  original run has no `run_branches` row; a branched run has one row recording
+  its parent snapshot. The `child_run_id` primary key permits at most one
+  parent per run. A branch's starting snapshot is its own complete state, may
+  differ from the parent, and does not implicitly copy or display parent
+  snapshots.
+- A `run_branches` check constraint requires `parent_run_id < child_run_id`.
+  Following parent links therefore always moves to a smaller ID, preventing
+  self-parenting and ancestry cycles. Both parent columns are non-null and
+  together reference an existing snapshot.
+- Insert the parent run and snapshot and the child run before the branch row.
+  The creation workflow must keep those writes consistent on failure and
+  ensure an intended branch is not left looking like an original run. Test
+  the complete workflow against the chosen DuckDB version.
 - A snapshot is identified by `(run_id, snapshot_sequence)`. Sequences are
   zero-based and define playback order within a run. `sys_time` is recorded per
   snapshot; intervals may vary and are not derived from the sequence. Timestamp
@@ -143,16 +158,15 @@ required.
   when world notes overlap remain to be decided; the current UI gives the
   earlier array entry priority. Physical note IDs allow distinct notes with
   identical content, including at the same tile.
-- Database constraints enforce keys, references and placement shape. Rules
-  such as immutable note text, complete snapshots, sequence policy and branch
-  ancestry require appropriate write-path validation or additional enforcement.
+- Database constraints enforce keys, references, placement shape and the
+  parent-ID ordering check. Rules such as immutable note text, complete
+  snapshots and sequence policy require appropriate write-path validation or
+  additional enforcement.
 
-The run/snapshot references form a **circular dependency**. They express the
-intended integrity rules, not a verified DuckDB DDL: DuckDB does not support
-adding foreign keys with `ALTER TABLE` in all versions. Before implementation,
-verify the chosen DuckDB version and resolve table creation and enforcement
-(for example, validate one direction in the write path if necessary). Insertion
-order alone does not solve schema creation.
+The branch table avoids the circular table-definition dependency between runs
+and snapshots. A minimal test with DuckDB 2.0.1 confirmed that both branch
+foreign keys can be created and that a missing parent snapshot is rejected.
+The complete schema and creation workflow remain to be implemented and tested.
 
 ### UI-state projection
 

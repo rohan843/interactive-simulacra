@@ -176,12 +176,16 @@ documented in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| DAT-09 | Identify each run uniquely. A branch references its parent snapshot but has its own potentially modified starting state. Viewing a run shows only its snapshots. | 🔜 |
+| DAT-09 | Allocate system-wide unique numeric run IDs incrementally starting at 0. Preserve run-ID ordering during allocation and imports. | 🔜 |
 | DAT-10 | Identify snapshots by run and zero-based sequence; store simulation time on each snapshot without assuming a fixed interval. Each snapshot resolves to its own complete state. | 🔜 |
 | DAT-11 | Use distinct, stable agent names as identities and record each snapshot's agent UI state. | 🔜 |
 | DAT-12 | Give each physical note an identity and immutable text. Each note has at most one placement per snapshot: an agent or a world tile, never both. | 🔜 |
 | DAT-13 | Share identical note text by hash; rely on DuckDB's internal compression rather than application-level decompression. | 🔜 |
 | DAT-14 | Reconstruct the existing UI-state JSON shape from the selected snapshot. Note ordering and lifecycle completeness rules remain to be decided. | 🔜 |
+| DAT-15 | Record each branch in a separate `run_branches` table: the child run is the primary key and references a run; the non-null parent run and sequence together reference a snapshot. An original run has no branch row. | 🔜 |
+| DAT-16 | Require `parent_run_id < child_run_id` for every branch to prevent self-parenting and ancestry cycles. | 🔜 |
+| DAT-17 | A branched run has its own potentially modified, complete starting state; its parent link is provenance and does not implicitly copy or display parent snapshots. Viewing a run shows only its snapshots. | 🔜 |
+| DAT-18 | Insert the parent snapshot and child run before their branch record. Keep run creation consistent on failure so an intended branch is not left appearing to be an original run. | 🔜 |
 
 ### 3.3 Map and asset files
 
