@@ -38,16 +38,16 @@ CREATE TABLE snapshot_agent_states (
         REFERENCES snapshots (run_id, snapshot_sequence)
 );
 
--- Text keys may include collision-disambiguating suffixes.
+-- Text IDs are generated as a hash plus a collision-disambiguating suffix.
 CREATE TABLE text_data_table (
-    text_hash VARCHAR PRIMARY KEY,
+    text_string_id VARCHAR PRIMARY KEY,
     text_string VARCHAR NOT NULL
 );
 
 CREATE TABLE notes (
     note_id BIGINT PRIMARY KEY,
-    note_text_hash VARCHAR NOT NULL,
-    FOREIGN KEY (note_text_hash) REFERENCES text_data_table (text_hash)
+    text_string_id VARCHAR NOT NULL,
+    FOREIGN KEY (text_string_id) REFERENCES text_data_table (text_string_id)
 );
 
 CREATE TABLE snapshot_note_states (

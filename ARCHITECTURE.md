@@ -79,10 +79,10 @@ erDiagram
     }
     NOTES {
         id note_id PK
-        hash note_text_hash FK
+        string text_string_id FK
     }
     TEXT_DATA_TABLE {
-        hash text_hash PK
+        string text_string_id PK
         string text_string
     }
 
@@ -105,8 +105,8 @@ erDiagram
 | `run_branches` | `child_run_id` | `child_run_id` references `simulation_runs(run_id)`; `(parent_run_id, parent_snapshot_sequence)` references `snapshots(run_id, snapshot_sequence)` |
 | `snapshot_agent_states` | `(run_id, snapshot_sequence, agent_name)` | `(run_id, snapshot_sequence)` references `snapshots` |
 | `snapshot_note_states` | `(run_id, snapshot_sequence, note_id)` | `(run_id, snapshot_sequence)` references `snapshots`; `note_id` references `notes`; `(run_id, snapshot_sequence, agent_name)` references `snapshot_agent_states` when held by an agent |
-| `notes` | `note_id` | `note_text_hash` references `text_data_table(text_hash)` |
-| `text_data_table` | `text_hash` | None |
+| `notes` | `note_id` | `text_string_id` references `text_data_table(text_string_id)` |
+| `text_data_table` | `text_string_id` | None |
 
 All columns are required except `agent_name`, `tile_x` and `tile_y` in
 `snapshot_note_states`, as marked in the diagram; agent-state coordinates
@@ -155,15 +155,19 @@ are required. The branch table has no nullable parent fields.
   is null and both coordinates are non-null and non-negative. The agent foreign
   key ensures a holder is present in that snapshot. Note lifecycle rules and
   which notes must appear in each snapshot remain undecided.
-- Text is stored once per hash and shared by reference. Define a stable hash
-  algorithm and encoding before implementation, and check that existing text
-  matches on a hash collision. DuckDB compression is internal; no application
-  decompression is needed.
+- Text is shared by reference through `text_string_id`, a string ID generated
+  from a hash plus a suffix such as `_0` or `_1`. To look up or insert text,
+  calculate its hash and compare the actual text against the candidate IDs
+  for that hash: reuse a matching ID, or allocate an unused suffix on a
+  collision. The ingestion workflow must enforce this and use a stable hash
+  algorithm and encoding; these are not enforced by the DDL. DuckDB compression
+  is internal; no application decompression is needed.
 - The current JSON uses ordered arrays for private and world notes. The schema
-  has no note-order column. A deterministic output order and the UI behavior
-  when world notes overlap remain to be decided; the current UI gives the
-  earlier array entry priority. Physical note IDs allow distinct notes with
-  identical content, including at the same tile.
+  has no note-order column. The server will sort notes by `text_string_id`,
+  then `note_id` to break ties. The current UI gives the earlier array entry
+  priority, so this order will determine the winner when world notes overlap.
+  Physical note IDs allow distinct notes with identical content, including at
+  the same tile.
 - Database constraints enforce keys, references, placement shape and the
   parent-ID ordering check. Rules such as immutable note text, complete
   snapshots and sequence policy require appropriate write-path validation or
