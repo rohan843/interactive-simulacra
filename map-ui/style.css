@@ -732,7 +732,7 @@ details[open] > summary .tree-caret {
   white-space: nowrap;
 }
 
-/* Agents list: one row per agent (portrait, name, go-to and profile buttons). */
+/* Agents list: portrait, name, go-to, follow and profile buttons. */
 .agent-list {
   min-height: 0;
   flex: 1 1 auto;
@@ -792,9 +792,10 @@ details[open] > summary .tree-caret {
 }
 
 .agent-row-action:hover,
-.agent-row-action:focus-visible {
+.agent-row-action:focus-visible,
+.agent-row-action[aria-pressed="true"] {
   border-color: var(--border);
-  background: var(--panel-raised);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 

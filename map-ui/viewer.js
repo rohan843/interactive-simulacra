@@ -161,6 +161,8 @@ let pointerMoved;            // true once the pointer moved more than the click 
 let mapTargets = [];         // clickable agents and notes, sorted by priority
 let hoveredTarget = null;    // target currently shown in the status bar/tooltip
 let cameraAnimation = null;  // requestAnimationFrame id of a running transition
+let followedAgent = null;
+let followedTile = null;
 let lastHoveredTile = null;  // "x,y" of the last tile looked up, to skip repeats
 let loadFailed = false;      // set by the loader so create() can bail out
 let sceneReady = false;
@@ -335,6 +337,7 @@ function create() {
 
   this.input.on("pointermove", (pointer) => {
     if (isDragging && pointer.isDown) {
+      if (pointer.x !== dragPosition.x || pointer.y !== dragPosition.y) stopFollowing();
       // Manual panning interrupts any running navigation animation.
       cancelCameraAnimation();
       // Movement of up to 5 px still counts as a click.
@@ -420,6 +423,7 @@ function renderSnapshot(state) {
     return a.index - b.index;
   });
 
+  updateFollowedAgent(state);
   createAgentList(state);
   createNotesList(state);
   if (agentDialog.open) {
@@ -752,6 +756,7 @@ function updateDagViewToggle() {
 
 async function startRecording(runId, snapshotSequence) {
   if (starting) return;
+  if (playbackRunId !== null && playbackRunId !== String(runId)) stopFollowing();
   pausePlayback();
   starting = true;
   setRecordingMessage(`Loading run ${runId}, snapshot ${snapshotSequence}…`);
@@ -983,10 +988,11 @@ function positionAgentTooltip(pointer) {
   agentTooltip.style.top = `${top}px`;
 }
 
-// Build the left-pane Agents list (profile picture, name, "go to" and
-// "profile" buttons) from the same snapshot used by the sprites, and wire the
-// list's search box.
+// Build the left-pane Agents list from the same snapshot used by the sprites.
 function createAgentList(agents) {
+  const scrollTop = agentList.scrollTop;
+  const focusedFollow = document.activeElement?.classList.contains("agent-follow-action")
+    ? document.activeElement.getAttribute("data-agent") : null;
   agentList.replaceChildren();
   const entries = Object.entries(agents).filter(([name, agent]) => isAgentEntry(name, agent)).map(([name, agent]) => {
     const displayName = agentFilename(name).replaceAll("_", " ");
@@ -1015,6 +1021,15 @@ function createAgentList(agents) {
     target.setAttribute("r", "4");
     goTo.firstElementChild.append(target);
 
+    const follow = createAgentAction(
+      `Follow ${displayName}`,
+      "M10 2v3M10 15v3M2 10h3M15 10h3M6 6h8v8H6z",
+      () => toggleAgentFollow(name, agent.tile)
+    );
+    follow.classList.add("agent-follow-action");
+    follow.setAttribute("data-agent", name);
+    follow.setAttribute("data-display-name", displayName);
+
     const details = createAgentAction(
       `Show ${displayName} profile`,
       "M10 9v4M10 6h.01",
@@ -1026,10 +1041,16 @@ function createAgentList(agents) {
     circle.setAttribute("r", "7");
     details.firstElementChild.prepend(circle);
 
-    row.append(image, label, goTo, details);
+    row.append(image, label, goTo, follow, details);
     agentList.append(row);
     return { name: displayName.toLocaleLowerCase(), row };
   });
+  updateFollowButtons();
+  if (focusedFollow) {
+    const button = [...agentList.querySelectorAll(".agent-follow-action")]
+      .find((item) => item.getAttribute("data-agent") === focusedFollow);
+    if (button) button.focus({ preventScroll: true });
+  }
 
   // Case-insensitive substring filter; shows an empty message if nothing matches.
   agentSearch.oninput = () => {
@@ -1044,6 +1065,55 @@ function createAgentList(agents) {
     agentEmpty.hidden = visible !== 0;
   };
   agentSearch.dispatchEvent(new Event("input"));
+  agentList.scrollTop = scrollTop;
+}
+
+function updateFollowButtons() {
+  agentList.querySelectorAll(".agent-follow-action").forEach((button) => {
+    const active = button.getAttribute("data-agent") === followedAgent;
+    const label = `${active ? "Stop following" : "Follow"} ${button.getAttribute("data-display-name")}`;
+    button.setAttribute("aria-pressed", String(active));
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  });
+}
+
+function stopFollowing() {
+  if (followedAgent === null) return;
+  followedAgent = null;
+  followedTile = null;
+  cancelCameraAnimation();
+  updateFollowButtons();
+}
+
+function toggleAgentFollow(name, tile) {
+  if (followedAgent === name) {
+    stopFollowing();
+    return;
+  }
+  navigateToAgent(tile);
+  followedAgent = name;
+  followedTile = { ...tile };
+  updateFollowButtons();
+}
+
+function updateFollowedAgent(state) {
+  if (followedAgent === null) return;
+  const agent = state[followedAgent];
+  if (!isAgentEntry(followedAgent, agent)) {
+    stopFollowing();
+    return;
+  }
+  if (agent.tile.x === followedTile.x && agent.tile.y === followedTile.y) return;
+  followedTile = { ...agent.tile };
+  const frame = gameContainer.getBoundingClientRect();
+  const sidebar = layersSidebar.getBoundingClientRect();
+  const visibleWidth = sidebar.width > 0 && sidebar.left < frame.right
+    ? Math.max(0, sidebar.left - frame.left) : mapCamera.width;
+  const offset = (mapCamera.width - visibleWidth) / (2 * mapCamera.zoom);
+  animateCameraTo(mapCamera.zoom, (agent.tile.x + 0.5) * tilemap.tileWidth,
+    (agent.tile.y + 0.5) * tilemap.tileHeight, offset,
+    Math.min(350, 700 / Number(playbackSpeed.value)));
 }
 
 // Create an icon-only button (20x20 SVG with one path) with an accessible
@@ -1069,6 +1139,7 @@ function createAgentAction(label, path, onClick) {
 // private notes) and for world notes. If the open Layers pane covers the map,
 // the target is centered in the visible part instead of the whole canvas.
 function navigateToAgent(tile) {
+  stopFollowing();
   const frame = gameContainer.getBoundingClientRect();
   const sidebar = layersSidebar.getBoundingClientRect();
   let visibleWidth = sidebar.width > 0 && sidebar.left < frame.right
@@ -1335,6 +1406,7 @@ function navigateToBounds(bounds) {
   if (!bounds || !mapCamera || !tilemap) {
     return;
   }
+  stopFollowing();
 
   const tileWidth = tilemap.tileWidth;
   const tileHeight = tilemap.tileHeight;
@@ -1598,6 +1670,7 @@ function fitMap(animate = false) {
   if (!mapCamera || !tilemap) {
     return;
   }
+  stopFollowing();
 
   const padding = 48;
   const zoom = Math.min(
@@ -1619,7 +1692,7 @@ function fitMap(animate = false) {
 // reads as one continuous pan-and-zoom. Scroll is zoom-independent in Phaser,
 // so a linear scroll change is a linear center change. Manual zoom or drag
 // input cancels the transition. With prefers-reduced-motion, jumps instantly.
-function animateCameraTo(zoom, centerX, centerY, scrollOffset = 0) {
+function animateCameraTo(zoom, centerX, centerY, scrollOffset = 0, duration = 700) {
   cancelCameraAnimation();
   const targetScrollX = centerX - mapCamera.width / 2 + scrollOffset;
   const targetScrollY = centerY - mapCamera.height / 2;
@@ -1632,7 +1705,6 @@ function animateCameraTo(zoom, centerX, centerY, scrollOffset = 0) {
   const startZoom = mapCamera.zoom;
   const startX = mapCamera.scrollX;
   const startY = mapCamera.scrollY;
-  const duration = 700;  // ms
   const startTime = performance.now();
   // One animation frame: ease-in-out cubic progress, then re-schedule itself
   // until progress reaches 1.
@@ -1658,6 +1730,7 @@ function cancelCameraAnimation() {
 // Bound every instant zoom request (wheel, buttons) to avoid unusably small or
 // large values. It also cancels any running transition so the user wins.
 function setZoom(zoom) {
+  stopFollowing();
   cancelCameraAnimation();
   mapCamera.setZoom(Phaser.Math.Clamp(zoom, 0.05, 8));
 }

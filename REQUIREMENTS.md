@@ -89,6 +89,7 @@ marked as:
 | AGT-13 | The profile dialog handles many private notes by scrolling inside the dialog, and shows "No private notes." when there are none. | ✅ |
 | AGT-14 | The initial demo snapshot has all agents sleeping except Latoya Williams, who is walking to Johnson Park with one private note ("Do breathing exercises early morning twice a week."). | ✅ |
 | AGT-15 | Agent movement between snapshots should be tweened (about 300–600 ms) with the facing direction chosen from the displacement and a short walking cycle, returning to the standing frame on arrival. The state JSON carries positions only, not animation details. | 🔜 |
+| AGT-16 | The Agents pane can follow one agent across snapshots. Manual camera pan or zoom, other camera navigation, changing runs, or the agent disappearing stops following. | ✅ |
 
 ### 2.5 Notes
 

@@ -266,6 +266,47 @@ test("DAG wheel zooms around the pointer and prevents page scrolling", async () 
   assert.equal(scroll.scrollTop, 16);
 });
 
+test("following tracks new positions and stops when the user zooms or the agent disappears", async () => {
+  const { context, element } = await setup();
+  const followButton = new Element();
+  followButton.setAttribute("data-agent", "alice");
+  followButton.setAttribute("data-display-name", "Alice");
+  element("agent-list").querySelectorAll = () => [followButton];
+  element("game-container").getBoundingClientRect = () => ({ right: 800 });
+  element(".layers-sidebar").getBoundingClientRect = () => ({ width: 0 });
+  context.cameraCalls = [];
+  context.Phaser.Math = { Clamp: (value, min, max) => Math.min(max, Math.max(min, value)) };
+  vm.runInContext(`
+    mapCamera = { width: 800, zoom: 1, setZoom(value) { this.zoom = value; } };
+    tilemap = { tileWidth: 32, tileHeight: 32 };
+    navigateToAgent = () => stopFollowing();
+    animateCameraTo = (...args) => cameraCalls.push(args);
+  `, context);
+
+  context.toggleAgentFollow("alice", { x: 1, y: 2 });
+  assert.equal(followButton.getAttribute("aria-pressed"), "true");
+  assert.equal(followButton.getAttribute("aria-label"), "Stop following Alice");
+  context.updateFollowedAgent({ alice: { tile: { x: 3, y: 4 }, emoji: "", action_desc: "" } });
+  assert.deepEqual([...context.cameraCalls[0]], [1, 112, 144, 0, 350]);
+  context.setZoom(1.1);
+  assert.equal(vm.runInContext("followedAgent", context), null);
+  assert.equal(followButton.getAttribute("aria-pressed"), "false");
+  context.updateFollowedAgent({ alice: { tile: { x: 4, y: 4 }, emoji: "", action_desc: "" } });
+  assert.equal(context.cameraCalls.length, 1);
+
+  context.toggleAgentFollow("alice", { x: 3, y: 4 });
+  context.updateFollowedAgent({});
+  assert.equal(vm.runInContext("followedAgent", context), null);
+  context.toggleAgentFollow("alice", { x: 3, y: 4 });
+  context.toggleAgentFollow("alice", { x: 3, y: 4 });
+  assert.equal(vm.runInContext("followedAgent", context), null);
+
+  await context.startRecording(0, 0);
+  context.toggleAgentFollow("alice", { x: 3, y: 4 });
+  await context.startRecording(1, 0);
+  assert.equal(vm.runInContext("followedAgent", context), null);
+});
+
 test("failed DAG selection stays in graph view and restores prior selection state", async () => {
   const { context, element, deferred } = await setup();
   deferred.set(1, Promise.resolve({ ok: false, status: 500 }));

@@ -205,6 +205,16 @@ empty. It refuses to add rows to a non-empty database:
 ```powershell
 .\.venv\Scripts\python.exe simulation-db\seed_demo_data.py
 ```
+To add the independent follow-camera demo to an existing database, stop the
+viewer server and run:
+
+```powershell
+.\.venv\Scripts\python.exe simulation-db\seed_follow_demo.py
+```
+
+The script refuses to add a duplicate demo run. It records 97 ten-minute
+snapshots from 06:00 to 22:00: Latoya walks along collision-free paths via
+Hobbs Cafe and Johnson Park, while the other agents stay in place.
 The simulation is expected to follow the parent-ID ordering rule; the database
 check guards against violations. A one-time ingestion workflow will be designed
 later.
@@ -256,6 +266,8 @@ At the end of a run, pressing Play reloads the first snapshot and resumes
 playback.
 Playback controls remain in a dedicated player bar above the status footer;
 returning to city view restores the panes and keeps the current snapshot paused.
+The Agents pane can follow one agent across snapshots. Panning, zooming, other
+camera navigation, a change of run or the agent's disappearance stops following.
 At 1× playback waits one second between snapshot loads regardless of
 simulation-time gaps; network and rendering time add to this. Seeking pauses
 playback, and playback stops at the last snapshot. Snapshots update discretely,
