@@ -249,7 +249,13 @@ its snapshots in sequence order; branch arrows connect a child run to the
 snapshot it forked from. Selecting a run opens its first snapshot, while
 selecting a snapshot opens that exact state. In city view, the user can play,
 pause, seek and choose 0.5×, 1×, 2× or 4× speed. Switching back to the DAG
-pauses playback; returning to city view keeps the current snapshot paused.
+pauses playback, hides the navigation and layers panes, and disables seeking.
+The play control and seek rail are disabled in DAG view. The DAG can be panned
+by dragging and zoomed with the mouse wheel around the pointer.
+At the end of a run, pressing Play reloads the first snapshot and resumes
+playback.
+Playback controls remain in a dedicated player bar above the status footer;
+returning to city view restores the panes and keeps the current snapshot paused.
 At 1× playback waits one second between snapshot loads regardless of
 simulation-time gaps; network and rendering time add to this. Seeking pauses
 playback, and playback stops at the last snapshot. Snapshots update discretely,

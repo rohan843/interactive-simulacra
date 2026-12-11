@@ -7,12 +7,13 @@
  *   4. Left-pane content: tabs, search, location tree, agent list
  *   5. Map stage: canvas frame, tooltip, zoom/notes controls
  *   6. Right-pane content: layer overlay checkboxes
- *   7. Status bar and location popover
+ *   7. Playback bar, status bar and location popover
  *   8. Dialogs: agent profile and notes (incl. highlight animation)
  *   9. Responsive overrides (@media)
  *
  * State classes toggled by viewer.js: .is-collapsed, .left-collapsed,
- * .right-collapsed, .is-dag-view, .is-dragging, .is-resizing, .is-ready, .selected,
+ * .right-collapsed, .is-dag-selection, .is-dag-view, .is-dragging,
+ * .is-resizing, .is-ready, .selected,
  * .is-highlighted; and the data-time-of-day attribute on .app-header.
  */
 
@@ -61,14 +62,14 @@ button {
 }
 
 /* ===== 2. App shell and header ===== */
-/* Page is a 3-row grid: header (58px), workbench (fills), status bar (28px).
-   The page itself never scrolls; panes and dialogs scroll internally. */
+/* Page is a 4-row grid: header, workbench, player bar and status bar. The page
+   itself never scrolls; panes and dialogs scroll internally. */
 .app-shell {
   display: grid;
   width: 100%;
   height: 100dvh;
   min-height: 0;
-  grid-template-rows: 58px minmax(0, 1fr) 28px;
+  grid-template-rows: 58px minmax(0, 1fr) 82px 28px;
   background: var(--page);
 }
 
@@ -309,6 +310,26 @@ button {
 
 .workbench.left-collapsed.right-collapsed {
   grid-template-columns: var(--collapsed-pane-width) var(--resizer-width) minmax(0, 1fr);
+}
+
+.workbench.is-dag-selection,
+.workbench.is-dag-selection.left-collapsed,
+.workbench.is-dag-selection.left-collapsed.right-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workbench.is-dag-selection .location-sidebar,
+.workbench.is-dag-selection .pane-resizer-left,
+.workbench.is-dag-selection .layers-sidebar {
+  display: none;
+}
+
+.workbench.is-dag-selection .map-stage {
+  display: grid;
+  grid-column: 1;
+  place-items: center;
+  padding: clamp(8px, 2.5vh, 24px);
+  background: radial-gradient(ellipse at center, #121a24 0%, #0c1219 72%);
 }
 
 .sidebar {
@@ -794,22 +815,6 @@ details[open] > summary .tree-caret {
   line-height: 1.5;
 }
 
-.pane-footnote {
-  display: flex;
-  flex: 0 0 auto;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-top: 1px solid var(--border-soft);
-  color: var(--faint);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-
-.pane-footnote span {
-  color: #91a0b2;
-}
-
 /* ===== 5. Map stage ===== */
 /* The map frame hosts Phaser's canvas; the dotted background shows around the
    map when zoomed out. Tooltip and controls are positioned inside it. */
@@ -884,20 +889,14 @@ details[open] > summary .tree-caret {
   color: var(--muted);
 }
 
-#playback-message {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--muted);
-}
-
 .run-dag {
   position: absolute;
   z-index: 2;
-  inset: 76px 10px 10px;
+  inset: 58px 12px 12px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: rgba(15, 22, 31, 0.96);
+  border-radius: 10px;
+  background: rgba(8, 13, 20, 0.62);
 }
 
 .run-dag[hidden] {
@@ -908,11 +907,20 @@ details[open] > summary .tree-caret {
   width: 100%;
   height: 100%;
   overflow: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.run-dag-scroll.is-dragging,
+.run-dag-scroll.is-dragging .run-dag-run,
+.run-dag-scroll.is-dragging .run-dag-snapshot {
+  cursor: grabbing;
 }
 
 #run-dag-svg {
   display: block;
-  width: 1220px;
+  width: min(100%, 1220px);
   height: auto;
   max-width: none;
   overflow: visible;
@@ -1009,6 +1017,61 @@ details[open] > summary .tree-caret {
 
 #game-container.is-dag-view canvas {
   visibility: hidden;
+}
+
+#game-container.is-dag-view {
+  width: min(94%, 920px);
+  height: min(90%, 280px);
+  border-color: rgba(135, 157, 179, 0.2);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #141e29, #101720);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32), inset 0 1px rgba(255, 255, 255, 0.025);
+  transition: width 180ms ease, height 180ms ease;
+}
+
+#game-container.is-dag-view .recording-controls {
+  top: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+}
+
+#game-container.is-dag-view #dag-controls {
+  width: 100%;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 15px;
+  border: 0;
+  border-bottom: 1px solid rgba(135, 157, 179, 0.14);
+  border-radius: 0;
+  background: transparent;
+}
+
+#game-container.is-dag-view #recording-message {
+  flex-basis: auto;
+  margin-left: auto;
+  padding: 5px 9px;
+  border: 1px solid rgba(135, 157, 179, 0.13);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+#game-container.is-dag-view .run-dag-scroll {
+  scrollbar-color: #465466 transparent;
+  scrollbar-width: thin;
+}
+
+#game-container.is-dag-view .run-dag-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+#game-container.is-dag-view .run-dag-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #465466;
 }
 
 #game-container.is-dag-view .map-control-stack,
@@ -1179,12 +1242,287 @@ details[open] > summary .tree-caret {
   white-space: nowrap;
 }
 
+/* ===== 7. Playback and status bars ===== */
+/* A dedicated player strip keeps transport and selection independent of the
+   map overlays. The seek rail gets the flexible center column. */
+.playback-bar {
+  position: relative;
+  z-index: 6;
+  display: grid;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr) 13px;
+  gap: 2px;
+  padding: 7px 18px 4px;
+  border-top: 1px solid var(--border);
+  background: linear-gradient(180deg, #18212c, #131b25);
+  box-shadow: 0 -7px 22px rgba(0, 0, 0, 0.16);
+}
+
+.player-main {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(180px, 0.9fr) minmax(140px, 1.2fr) auto;
+  align-items: center;
+  gap: 20px;
+}
+
+.player-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.player-play-button {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(97, 194, 162, 0.42);
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: #b8f1dc;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.player-play-button:hover:not(:disabled) {
+  transform: scale(1.05);
+  border-color: var(--accent);
+  background: rgba(97, 194, 162, 0.23);
+}
+
+.player-play-button:focus-visible,
+.player-selector:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.player-play-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.player-play-button svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.player-play-button .pause-symbol {
+  display: none;
+}
+
+.player-play-button[data-playing="true"] .play-symbol {
+  display: none;
+}
+
+.player-play-button[data-playing="true"] .pause-symbol {
+  display: block;
+}
+
+.player-track-info {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.player-run-label {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-position {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-timeline {
+  display: grid;
+  min-width: 0;
+  align-content: center;
+  gap: 4px;
+}
+
+.workbench.is-dag-selection ~ .playback-bar .player-timeline {
+  opacity: 0.48;
+}
+
+#playback-seek {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+#playback-seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 4px;
+  background: #394755;
+}
+
+#playback-seek::-moz-range-track {
+  height: 4px;
+  border-radius: 4px;
+  background: #394755;
+}
+
+#playback-seek::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;
+  appearance: none;
+  border: 2px solid #d5f7e9;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(97, 194, 162, 0.15);
+}
+
+#playback-seek::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #d5f7e9;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(97, 194, 162, 0.15);
+}
+
+#playback-seek:focus-visible {
+  outline: none;
+}
+
+#playback-seek:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(97, 194, 162, 0.28);
+}
+
+#playback-seek:disabled {
+  cursor: not-allowed;
+  opacity: 0.36;
+}
+
+.player-time-labels {
+  display: flex;
+  justify-content: space-between;
+  color: var(--faint);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.player-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.player-speed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.player-speed select {
+  min-width: 58px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #1b2632;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.player-speed select:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.player-selector {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 11px;
+  border: 1px solid #354454;
+  border-radius: 7px;
+  background: #1b2632;
+  color: #d3dee8;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.player-selector:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: #202f3b;
+  color: white;
+}
+
+.player-selector:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.player-selector svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.35;
+}
+
+.player-selector .selector-close-icon {
+  display: none;
+}
+
+.player-selector[data-selector-open="true"] .selector-open-icon {
+  display: none;
+}
+
+.player-selector[data-selector-open="true"] .selector-close-icon {
+  display: block;
+}
+
+.player-message {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 9px;
+  line-height: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#playback-message:empty {
+  visibility: hidden;
+}
+
 /* ===== 7. Status bar ===== */
 /* Three regions: tile coordinates | location summary + popover | hovered
    agent/note (takes the remaining width and truncates with ellipses). */
 .status-bar {
   position: relative;
-  z-index: 5;
+  z-index: 7;
   display: flex;
   min-width: 0;
   align-items: stretch;
@@ -1600,12 +1938,26 @@ details[open] > summary .tree-caret {
   .layers-caption {
     flex-wrap: wrap;
   }
+
+  .playback-bar {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .player-main {
+    grid-template-columns: minmax(160px, 0.9fr) minmax(110px, 1fr) auto;
+    gap: 12px;
+  }
+
+  .player-actions {
+    gap: 7px;
+  }
 }
 
 /* Phone-sized windows: compact header, panes and overlay list. */
 @media (max-width: 620px) {
   .app-shell {
-    grid-template-rows: 52px minmax(0, 1fr) 28px;
+    grid-template-rows: 52px minmax(0, 1fr) 96px 28px;
   }
 
   .app-header {
@@ -1683,6 +2035,97 @@ details[open] > summary .tree-caret {
 
   .map-stage {
     padding: 6px;
+  }
+
+  #game-container.is-dag-view #dag-controls {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  #game-container.is-dag-view #recording-message {
+    max-width: 48%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .workbench.is-dag-selection #run-dag-svg {
+    width: 1220px;
+  }
+
+  .playback-bar {
+    grid-template-rows: minmax(0, 1fr) 12px;
+    padding: 6px 9px 3px;
+  }
+
+  .player-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 42px 25px;
+    gap: 4px 8px;
+  }
+
+  .player-identity {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 8px;
+  }
+
+  .player-play-button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .player-track-info {
+    gap: 2px;
+  }
+
+  .player-run-label {
+    font-size: 11px;
+  }
+
+  .player-position {
+    font-size: 9px;
+  }
+
+  .player-actions {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 6px;
+  }
+
+  .player-speed {
+    gap: 0;
+  }
+
+  .player-speed > span {
+    display: none;
+  }
+
+  .player-speed select {
+    min-width: 52px;
+    padding: 6px 5px;
+  }
+
+  .player-selector {
+    min-height: 31px;
+    gap: 4px;
+    padding: 0 7px;
+    font-size: 10px;
+  }
+
+  .player-timeline {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-rows: 14px 9px;
+    gap: 0;
+  }
+
+  .player-time-labels {
+    font-size: 8px;
+  }
+
+  .player-message {
+    font-size: 8px;
+    line-height: 12px;
   }
 
   .map-control-stack {

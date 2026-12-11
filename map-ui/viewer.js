@@ -114,16 +114,19 @@ const notesOpen = document.getElementById("notes-open");
 const notesDialog = document.getElementById("notes-dialog");
 const notesDialogClose = document.getElementById("notes-dialog-close");
 const dagControls = document.getElementById("dag-controls");
-const cityViewButton = document.getElementById("city-view");
 const dagViewToggle = document.getElementById("dag-view-toggle");
+const dagViewLabel = document.getElementById("dag-view-label");
 const runDag = document.getElementById("run-dag");
+const runDagScroll = document.getElementById("run-dag-scroll");
 const runDagSvg = document.getElementById("run-dag-svg");
 const recordingMessage = document.getElementById("recording-message");
-const playbackControls = document.getElementById("playback-controls");
 const playbackMessage = document.getElementById("playback-message");
 const playPauseButton = document.getElementById("play-pause");
 const playbackSeek = document.getElementById("playback-seek");
 const playbackPosition = document.getElementById("playback-position");
+const playbackRunLabel = document.getElementById("playback-run-label");
+const playbackCurrentTime = document.getElementById("playback-current-time");
+const playbackEndTime = document.getElementById("playback-end-time");
 const playbackSpeed = document.getElementById("playback-speed");
 // Layers listed here are drawn as the visible map. Every other layer (sector,
 // arena, collision and similar data layers) is a technical overlay that starts
@@ -169,6 +172,9 @@ let snapshotsByRun = new Map();
 let playbackSnapshots = [];
 let playbackRunId = null;
 let currentSnapshotIndex = -1;
+let dagDrag = null;
+let dagZoom = 1;
+let suppressDagClick = false;
 let frameVersion = 0;
 let frameController = null;
 let playTimer = null;
@@ -432,13 +438,85 @@ async function fetchJSON(url, signal) {
   return response.json();
 }
 
+function enableDagDragging() {
+  runDagScroll.addEventListener("wheel", (event) => {
+    if (event.deltaY === 0) return;
+    event.preventDefault();
+
+    const zoomFactor = event.deltaY > 0 ? 0.9 : 1.1;
+    const nextZoom = Math.max(0.5, Math.min(3, dagZoom * zoomFactor));
+    if (nextZoom === dagZoom) return;
+
+    const bounds = runDagScroll.getBoundingClientRect();
+    const cursorX = event.clientX - bounds.left;
+    const cursorY = event.clientY - bounds.top;
+    const scale = nextZoom / dagZoom;
+    const width = runDagSvg.getBoundingClientRect().width;
+    runDagSvg.style.width = `${width * scale}px`;
+    runDagScroll.scrollLeft = (runDagScroll.scrollLeft + cursorX) * scale - cursorX;
+    runDagScroll.scrollTop = (runDagScroll.scrollTop + cursorY) * scale - cursorY;
+    dagZoom = nextZoom;
+  }, { passive: false });
+
+  runDagScroll.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || dagDrag) return;
+    dagDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      scrollLeft: runDagScroll.scrollLeft,
+      scrollTop: runDagScroll.scrollTop,
+      moved: false
+    };
+    runDagScroll.classList.add("is-dragging");
+  });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!dagDrag || event.pointerId !== dagDrag.pointerId) return;
+    const deltaX = event.clientX - dagDrag.startX;
+    const deltaY = event.clientY - dagDrag.startY;
+    if (Math.hypot(deltaX, deltaY) > 5) dagDrag.moved = true;
+    if (!dagDrag.moved) return;
+    runDagScroll.scrollLeft = dagDrag.scrollLeft - deltaX;
+    runDagScroll.scrollTop = dagDrag.scrollTop - deltaY;
+    event.preventDefault();
+  });
+
+  const finishDrag = (event, canceled) => {
+    if (!dagDrag || event.pointerId !== dagDrag.pointerId) return;
+    suppressDagClick = dagDrag.moved && !canceled && runDagScroll.contains(event.target);
+    dagDrag = null;
+    runDagScroll.classList.remove("is-dragging");
+  };
+  document.addEventListener("pointerup", (event) => finishDrag(event, false));
+  document.addEventListener("pointercancel", (event) => finishDrag(event, true));
+
+  runDagScroll.addEventListener("click", (event) => {
+    if (!suppressDagClick) return;
+    suppressDagClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+}
+
 async function initializeRecordingControls() {
-  dagViewToggle.addEventListener("click", showDagView);
-  cityViewButton.addEventListener("click", showCityView);
-  playPauseButton.addEventListener("click", () => {
+  enableDagDragging();
+  dagViewToggle.addEventListener("click", () => {
+    if (workbench.classList.contains("is-dag-selection")) {
+      showCityView();
+    } else {
+      showDagView();
+    }
+  });
+  playPauseButton.addEventListener("click", async () => {
     if (playing) {
       pausePlayback();
-    } else if (currentSnapshotIndex < playbackSnapshots.length - 1) {
+    } else if (playbackSnapshots.length > 0) {
+      if (currentSnapshotIndex >= playbackSnapshots.length - 1 &&
+          !await loadFrame(0)) {
+        return;
+      }
+      if (currentSnapshotIndex >= playbackSnapshots.length - 1) return;
       playing = true;
       updatePlaybackControls();
       scheduleNextFrame();
@@ -510,7 +588,7 @@ function renderRunDag() {
   const namespace = "http://www.w3.org/2000/svg";
   const width = 1220;
   const firstNodeX = 220;
-  const rowGap = 78;
+  const rowGap = 70;
   const maxSnapshots = Math.max(1, ...recordingRuns.map((run) =>
     snapshotsByRun.get(String(run.run_id)).length));
   const nodeGap = maxSnapshots > 1 ? (width - firstNodeX - 40) / (maxSnapshots - 1) : 0;
@@ -643,22 +721,33 @@ function renderRunDag() {
 }
 
 function showDagView() {
-  pausePlayback();
+  workbench.classList.add("is-dag-selection");
   gameContainer.classList.add("is-dag-view");
   runDag.hidden = false;
   dagControls.hidden = false;
-  playbackControls.hidden = true;
-  cityViewButton.hidden = playbackRunId === null;
+  updateDagViewToggle();
+  pausePlayback();
 }
 
 function showCityView() {
   if (playbackRunId === null) return;
-  pausePlayback();
+  workbench.classList.remove("is-dag-selection");
   gameContainer.classList.remove("is-dag-view");
   runDag.hidden = true;
   dagControls.hidden = true;
-  playbackControls.hidden = false;
-  cityViewButton.hidden = true;
+  updateDagViewToggle();
+  pausePlayback();
+}
+
+function updateDagViewToggle() {
+  const selectorOpen = workbench.classList.contains("is-dag-selection");
+  dagViewToggle.setAttribute("data-selector-open", String(selectorOpen));
+  dagViewToggle.setAttribute(
+    "aria-label",
+    selectorOpen ? "Return to city view" : "Open run and snapshot selector"
+  );
+  dagViewToggle.title = selectorOpen ? "Return to city view" : "Browse runs";
+  dagViewLabel.textContent = selectorOpen ? "City" : "Runs";
 }
 
 async function startRecording(runId, snapshotSequence) {
@@ -684,7 +773,6 @@ async function startRecording(runId, snapshotSequence) {
       playbackRunId = previousPlayback.runId;
       playbackSnapshots = previousPlayback.snapshots;
       currentSnapshotIndex = previousPlayback.index;
-      cityViewButton.hidden = playbackRunId === null;
       updatePlaybackControls();
     }
   } catch (error) {
@@ -692,10 +780,8 @@ async function startRecording(runId, snapshotSequence) {
     playbackRunId = previousPlayback.runId;
     playbackSnapshots = previousPlayback.snapshots;
     currentSnapshotIndex = previousPlayback.index;
-    cityViewButton.hidden = playbackRunId === null;
   } finally {
     starting = false;
-    cityViewButton.disabled = false;
     updatePlaybackControls();
   }
 }
@@ -716,7 +802,8 @@ async function loadFrame(index) {
     renderSnapshot(state);
     currentSnapshotIndex = index;
     updatePlaybackControls();
-    setRecordingMessage(`Run ${playbackRunId} · snapshot ${snapshot.snapshot_sequence}`);
+    recordingMessage.textContent = `Run ${playbackRunId} · snapshot ${snapshot.snapshot_sequence}`;
+    playbackMessage.textContent = "";
     setStatus("Recording loaded");
     return true;
   } catch (error) {
@@ -734,18 +821,39 @@ async function loadFrame(index) {
 }
 
 function updatePlaybackControls() {
-  playPauseButton.textContent = playing ? "Pause" : "Play";
-  playPauseButton.disabled = starting || (!playing && (frameController !== null ||
-    currentSnapshotIndex < 0 || currentSnapshotIndex >= playbackSnapshots.length - 1));
-  playbackSeek.disabled = starting || currentSnapshotIndex < 0;
-  playbackSpeed.disabled = starting;
-  dagViewToggle.disabled = starting;
-  cityViewButton.disabled = starting;
+  playPauseButton.setAttribute("data-playing", String(playing));
+  playPauseButton.setAttribute("aria-label", playing ? "Pause playback" : "Play playback");
+  playPauseButton.title = playing ? "Pause" : "Play";
+  playPauseButton.disabled = starting || playbackRunId === null ||
+    workbench.classList.contains("is-dag-selection") ||
+    (!playing && (frameController !== null || currentSnapshotIndex < 0));
+  playbackSeek.disabled = starting || currentSnapshotIndex < 0 ||
+    workbench.classList.contains("is-dag-selection");
+  playbackSpeed.disabled = starting || playbackRunId === null;
+  dagViewToggle.disabled = starting || playbackRunId === null;
   playbackSeek.max = String(Math.max(0, playbackSnapshots.length - 1));
   playbackSeek.value = String(Math.max(0, currentSnapshotIndex));
   const snapshot = playbackSnapshots[currentSnapshotIndex];
+  const run = recordingRuns.find((recording) =>
+    String(recording.run_id) === playbackRunId);
+  playbackRunLabel.textContent = run
+    ? `Run ${run.run_id} · ${run.run_name}`
+    : "Choose a recording";
   playbackPosition.textContent = snapshot
-    ? `Snapshot ${snapshot.snapshot_sequence} (${currentSnapshotIndex + 1}/${playbackSnapshots.length})` : "";
+    ? `Snapshot ${snapshot.snapshot_sequence} · ${currentSnapshotIndex + 1} of ${playbackSnapshots.length}`
+    : "Choose a run and snapshot";
+  playbackCurrentTime.textContent = snapshot ? formatPlaybackTime(snapshot.sys_time) : "—";
+  const lastSnapshot = playbackSnapshots[playbackSnapshots.length - 1];
+  playbackEndTime.textContent = lastSnapshot ? formatPlaybackTime(lastSnapshot.sys_time) : "—";
+}
+
+function formatPlaybackTime(timestamp) {
+  const date = parseSimulationTime(timestamp);
+  return date
+    ? new Intl.DateTimeFormat(undefined, {
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC"
+    }).format(date)
+    : "—";
 }
 
 function pausePlayback() {

@@ -152,7 +152,7 @@ marked as:
 | PLN-05 | Full responsive behavior beyond the current basic rules. | 🔜 |
 | PLN-06 | The Python server serves the UI and assets over HTTP and supplies recorded snapshot data through an API. The simulation runs separately; the viewer is not a live simulation monitor or controller. | ✅ |
 | PLN-07 | Store completed simulation recordings in server-side DuckDB. The server queries the database and makes requested data available, not the whole database. Production ingestion remains planned. | ✅ |
-| PLN-08 | Start in a graphical run/snapshot DAG in the map canvas area, with parent runs linked to their fork snapshots. Choose a run to open its first snapshot or choose an individual snapshot; switch between the DAG and city views. Switching from city to DAG pauses playback. | ✅ |
+| PLN-08 | Start in a graphical run/snapshot DAG in the map canvas area, with parent runs linked to their fork snapshots. Choose a run to open its first snapshot or choose an individual snapshot; pan by dragging and zoom with the mouse wheel; switch between the DAG and city views. The player bar has icon playback controls, a long seek rail, speed selection and a run/snapshot selector. Opening the DAG hides the navigation and layers panes, pauses playback and disables playback and seeking. Pressing Play at the end of a run restarts playback from the first snapshot. | ✅ |
 
 ## 3. Data requirements
 
