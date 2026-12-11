@@ -13,11 +13,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The Ville Map Workbench</title>
-    <link rel="stylesheet" href="style.css?v=14" />
+    <link rel="stylesheet" href="style.css?v=15" />
     <!-- Phaser renders the map on a canvas inside #game-container. -->
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.55.2/dist/phaser.min.js"></script>
     <!-- defer: runs after the DOM exists, so viewer.js can look up elements. -->
-    <script src="viewer.js?v=17" defer></script>
+    <script src="viewer.js?v=18" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -87,7 +87,7 @@
           </div>
         </div>
         <div class="header-right">
-          <!-- Filled by updateSimulationTime() from ui-state.json `sys_time`. -->
+          <!-- Filled by updateSimulationTime() from the selected snapshot. -->
           <div class="simulation-clock" aria-label="Simulation time">
             <span class="simulation-period">SIMULATION TIME</span>
             <time id="simulation-time">—</time>
@@ -160,6 +160,31 @@
              tooltip and control buttons are HTML layered over the canvas. -->
         <main class="map-stage" aria-label="Map">
           <div id="game-container" class="map-frame">
+            <div class="recording-controls">
+              <section class="recording-box" aria-label="Choose recording">
+                <strong>Choose recording</strong>
+                <label>Run <select id="run-select" disabled></select></label>
+                <label>Snapshot <select id="snapshot-select" disabled></select></label>
+                <button id="load-snapshot" type="button" disabled>Load snapshot</button>
+                <p id="recording-message" role="status">Loading recordings…</p>
+              </section>
+              <section id="playback-controls" class="recording-box" aria-label="Playback" hidden>
+                <strong>Playback</strong>
+                <button id="play-pause" type="button">Play</button>
+                <label>Seek
+                  <input id="playback-seek" type="range" min="0" max="0" value="0" aria-label="Seek snapshot" />
+                </label>
+                <span id="playback-position"></span>
+                <label>Speed
+                  <select id="playback-speed">
+                    <option value="0.5">0.5×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="2">2×</option>
+                    <option value="4">4×</option>
+                  </select>
+                </label>
+              </section>
+            </div>
             <!-- Follows the pointer over an agent/note (positionAgentTooltip). -->
             <div id="agent-tooltip" class="agent-tooltip" role="tooltip" hidden></div>
             <div class="map-control-stack">

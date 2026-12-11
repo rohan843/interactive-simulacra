@@ -18,8 +18,8 @@ marked as:
 | --- | --- | --- |
 | GEN-01 | The simulation runs separately from the UI and stores its output; the UI only **displays** a saved state. | ✅ |
 | GEN-02 | The UI needs no simulation logic. It receives only the minimal data needed for display (tile coordinates, an emoji, a short action description, notes, the system time). | ✅ |
-| GEN-03 | The full UI state for a time step is a single JSON file ([ui-state.json](./map-ui/ui-state.json)). Updating the file and reloading the page refreshes the UI. | ✅ |
-| GEN-04 | The UI is a static web page (HTML, CSS, JavaScript with Phaser 3.55.2 from a CDN). No build step. It must be served over HTTP (for example a local static server) so the browser can load the JSON and images. | ✅ |
+| GEN-03 | The UI fetches each complete snapshot as JSON from the server API, rather than a static state file. | ✅ |
+| GEN-04 | The UI uses HTML, CSS and JavaScript with Phaser 3.55.2 from a CDN and no build step. The Python server serves the page, assets and API over HTTP. | ✅ |
 | GEN-05 | The first UI iteration is desktop-first. Responsiveness is secondary and basic. | ✅ |
 
 ## 2. UI requirements
@@ -87,7 +87,7 @@ marked as:
 | AGT-11 | The row's **profile** button opens the profile dialog (AGT-12). | ✅ |
 | AGT-12 | The **profile dialog** works like a Pokédex entry: centered modal that follows the site's theme, with a close button at the top right (also closed with Escape). It shows the name, profile picture (from `characters/profile/`), tile ("Tile X, Y"; no "zero-based" wording), emoji, current action description, and private notes. | ✅ |
 | AGT-13 | The profile dialog handles many private notes by scrolling inside the dialog, and shows "No private notes." when there are none. | ✅ |
-| AGT-14 | Current sample state: all agents are sleeping (a sleeping emoji and a short description), except Latoya Williams, who is walking to Johnson Park with one private note ("Do breathing exercises early morning twice a week."). | ✅ |
+| AGT-14 | The initial demo snapshot has all agents sleeping except Latoya Williams, who is walking to Johnson Park with one private note ("Do breathing exercises early morning twice a week."). | ✅ |
 | AGT-15 | Agent movement between snapshots should be tweened (about 300–600 ms) with the facing direction chosen from the displacement and a short walking cycle, returning to the standing frame on arrival. The state JSON carries positions only, not animation details. | 🔜 |
 
 ### 2.5 Notes
@@ -114,7 +114,7 @@ marked as:
 | HDR-04 | The hills are subtle and **taper off smoothly** toward the left and right instead of ending abruptly. | ✅ |
 | HDR-05 | Hovering the artwork shows a normal browser tooltip with the period name (for example "Morning"). | ✅ |
 | HDR-06 | The artwork is decorative: hidden from assistive technology, never blocks pointer events, never reduces text readability. | ✅ |
-| HDR-07 | The displayed time changes only when the state file is reloaded (snapshot semantics, GEN-03). | ✅ |
+| HDR-07 | The displayed time changes when a selected or played snapshot is rendered. | ✅ |
 
 ### 2.7 Status bar
 
@@ -145,33 +145,33 @@ marked as:
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| PLN-01 | Playback controls: play / pause, run speed, and seeking through the stored simulation time steps. | 🔜 |
+| PLN-01 | Playback controls: play / pause, speed and seeking through stored snapshots; at 1× wait one second between loads regardless of simulation-time gaps. | ✅ |
 | PLN-02 | A camera that can **follow a specific agent** across the time run. | 🔜 |
-| PLN-03 | The UI refreshes from updated state (new snapshot per time step) without a page reload; the details of the refresh are still to be designed. | 🔜 |
-| PLN-04 | Refactor toward a **UI frontend ⇄ server ⇄ simulation logs database** pattern. | 🔜 |
+| PLN-03 | The UI refreshes snapshot state without a page reload. | ✅ |
+| PLN-04 | Use a **UI frontend ⇄ server ⇄ simulation logs database** pattern. | ✅ |
 | PLN-05 | Full responsive behavior beyond the current basic rules. | 🔜 |
 | PLN-06 | The Python server serves the UI and assets over HTTP and supplies recorded snapshot data through an API. The simulation runs separately; the viewer is not a live simulation monitor or controller. | ✅ |
-| PLN-07 | Store completed simulation recordings in server-side DuckDB. The server queries the database and makes requested data available, not the whole database. UI integration and production ingestion remain planned. | ✅ |
+| PLN-07 | Store completed simulation recordings in server-side DuckDB. The server queries the database and makes requested data available, not the whole database. Production ingestion remains planned. | ✅ |
+| PLN-08 | Choose a run and starting snapshot, then play, pause or seek within that run. A graphical run/snapshot DAG remains planned. | ✅ |
 
 ## 3. Data requirements
 
-### 3.1 UI state file (`ui-state.json`)
+### 3.1 Snapshot API response
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| DAT-01 | The file is one JSON object. **Agent entries** are keyed by the lowercase agent name; the two other top-level keys are `sys_time` and `notes_list`. Anything else is ignored. | ✅ |
+| DAT-01 | The response is one JSON object. **Agent entries** are keyed by the lowercase agent name; the two other top-level keys are `sys_time` and `notes_list`. | ✅ |
 | DAT-02 | Each agent has `tile` (`{ "x": int, "y": int }`), `emoji` (string), `action_desc` (string, short), and `pvt_notes` (array of strings, possibly empty). | ✅ |
 | DAT-03 | `sys_time` is a parseable timestamp string (ISO 8601, for example `"2026-02-13T06:00:00"`). The sample value is 13 Feb 2026, 6 AM. | ✅ |
 | DAT-04 | `notes_list` is an array of `{ "tile": { "x", "y" }, "content": string }`. | ✅ |
 | DAT-05 | Tile coordinates are **zero-based integers** with `x` growing right and `y` growing down, and must lie inside the map. The UI converts tiles to pixels; the status bar alone displays one-based numbers. | ✅ |
-| DAT-06 | Initial agent positions are their spawn points. | ✅ |
-| DAT-07 | Invalid data (bad `sys_time`, bad tile, wrong types, bad `notes_list`) stops loading and shows an error message in the header status. | ✅ |
-| DAT-08 | The state file is requested with a cache-busting query on each page load, so edits show up after a reload. | ✅ |
+| DAT-06 | Agent positions come from the selected snapshot, including when playback starts partway through a run. | ✅ |
+| DAT-07 | Invalid data (bad `sys_time`, bad tile, wrong types, bad `notes_list`) stops loading and shows an error in the recording controls. | ✅ |
+| DAT-08 | API requests bypass the browser cache so the selected recording is fetched from the server. | ✅ |
 
 ### 3.2 Planned recorded-state data
 
-The current file-based requirements above remain in effect until the UI
-uses the server API. The schema and relationships are documented in
+The snapshot response requirements above apply to the server API. The schema and relationships are documented in
 [ARCHITECTURE.md](./ARCHITECTURE.md); the DuckDB DDL is in
 [schema.sql](./simulation-db/schema.sql).
 
@@ -189,7 +189,7 @@ uses the server API. The schema and relationships are documented in
 | DAT-18 | Insert the parent snapshot and child run before their branch record. Keep run creation consistent on failure so an intended branch is not left appearing to be an original run. | 🔜 |
 | DAT-19 | Design the one-time simulation-output ingestion workflow later, including map-bounds validation. The timestamp epoch mapping remains to be decided. | 🔜 |
 | DAT-20 | Provide DuckDB DDL for the recorded-state schema, using a timezone-free `TIMESTAMP` for simulation time and constraints for keys, references, non-negative coordinates, note placement and parent-run ordering. | ✅ |
-| DAT-21 | Keep deterministic, clearly synthetic test data in the local Git-ignored DuckDB: three runs with 15 snapshots each at fixed three-hour intervals; one run branches from another and one is independent. Run 0 starts from the current UI snapshot on Feb 13, making Feb 14 (Valentine's Day) the second calendar day. | ✅ |
+| DAT-21 | Keep deterministic, clearly synthetic test data in the local Git-ignored DuckDB: three runs with 15 snapshots each at fixed three-hour intervals; one run branches from another and one is independent. Run 0 starts from the demo seed fixture on Feb 13, making Feb 14 (Valentine's Day) the second calendar day. | ✅ |
 
 ### 3.3 Map and asset files
 

@@ -27,8 +27,6 @@
 // bounds for navigation. UI state supplies the agents' current tile positions.
 const MAP_URL = "map-assets/the_ville_jan7-2.json";
 const LOCATION_METADATA_URL = "map-assets/location-metadata.json";
-// Request a fresh snapshot on each page load instead of reusing a cached one.
-const UI_STATE_URL = `ui-state.json?v=${Date.now()}`;
 const ASSET_ROOT = "map-assets/";
 // These names determine which character PNGs Phaser preloads.
 const AGENT_NAMES = [
@@ -115,6 +113,15 @@ const agentDialogClose = document.getElementById("agent-dialog-close");
 const notesOpen = document.getElementById("notes-open");
 const notesDialog = document.getElementById("notes-dialog");
 const notesDialogClose = document.getElementById("notes-dialog-close");
+const runSelect = document.getElementById("run-select");
+const snapshotSelect = document.getElementById("snapshot-select");
+const loadSnapshotButton = document.getElementById("load-snapshot");
+const recordingMessage = document.getElementById("recording-message");
+const playbackControls = document.getElementById("playback-controls");
+const playPauseButton = document.getElementById("play-pause");
+const playbackSeek = document.getElementById("playback-seek");
+const playbackPosition = document.getElementById("playback-position");
+const playbackSpeed = document.getElementById("playback-speed");
 // Layers listed here are drawn as the visible map. Every other layer (sector,
 // arena, collision and similar data layers) is a technical overlay that starts
 // hidden and can be toggled from the Layers pane. The trailing space in
@@ -150,6 +157,20 @@ let hoveredTarget = null;    // target currently shown in the status bar/tooltip
 let cameraAnimation = null;  // requestAnimationFrame id of a running transition
 let lastHoveredTile = null;  // "x,y" of the last tile looked up, to skip repeats
 let loadFailed = false;      // set by the loader so create() can bail out
+let sceneReady = false;
+let mapScene;
+let snapshotObjects = [];
+let openAgentName = null;
+let selectionSnapshots = [];
+let playbackSnapshots = [];
+let playbackRunId = null;
+let currentSnapshotIndex = -1;
+let selectionVersion = 0;
+let frameVersion = 0;
+let frameController = null;
+let playTimer = null;
+let playing = false;
+let starting = false;
 
 // Phaser calls preload before create. RESIZE tracks the available canvas area;
 // pixelArt and antialias keep the tile artwork crisp when zoomed.
@@ -174,6 +195,7 @@ const config = {
 // ENTRY POINT: constructing the game boots Phaser, which runs preload() and
 // then create().
 const game = new Phaser.Game(config);
+initializeRecordingControls();
 
 // "arthur burton" -> "Arthur_Burton"; used for character and profile PNG names.
 function agentFilename(name) {
@@ -182,7 +204,7 @@ function agentFilename(name) {
   ).join("_");
 }
 
-// ui-state.json mixes agent objects with the top-level `sys_time` and
+// Snapshot state mixes agent objects with the top-level `sys_time` and
 // `notes_list` keys, so agents are recognized by their shape.
 function isAgentEntry(name, value) {
   return name !== "sys_time" && name !== "notes_list" &&
@@ -214,47 +236,17 @@ function preload() {
   this.load.image("world-note", `${ASSET_ROOT}notes/note.png`);
   this.load.tilemapTiledJSON("ville-map", MAP_URL);
   this.load.json("location-metadata", LOCATION_METADATA_URL);
-  this.load.json("ui-state", UI_STATE_URL);
 }
 
-// ENTRY POINT (Phaser lifecycle): build one static scene from the loaded
-// snapshot. Updating the JSON requires a page reload; there is no polling or
-// movement animation yet. `this` is the Phaser scene.
+// ENTRY POINT (Phaser lifecycle): build the map once; snapshots are loaded
+// separately after the user selects a recording.
 function create() {
   if (loadFailed) {
     return;
   }
 
   tilemap = this.make.tilemap({ key: "ville-map" });
-  // `agents` is the whole ui-state.json object (agents + sys_time + notes_list).
-  const agents = this.cache.json.get("ui-state");
-  // Validate the snapshot up front so a bad file produces a clear error
-  // instead of a half-built scene.
-  if (!updateSimulationTime(agents.sys_time)) {
-    showError("Invalid sys_time in ui-state.json");
-    return;
-  }
-  if (!Array.isArray(agents.notes_list) || !agents.notes_list.every((note) =>
-    note && typeof note.content === "string" && isValidTile(note.tile))) {
-    showError("Invalid notes_list in ui-state.json");
-    return;
-  }
-  // Positions are zero-based tile indices, not pixel coordinates.
-  for (const [name, agent] of Object.entries(agents)) {
-    if (!isAgentEntry(name, agent)) {
-      continue;
-    }
-    const tile = agent?.tile;
-    if (!isValidTile(tile)) {
-      showError(`Invalid tile coordinates for ${name} in ui-state.json`);
-      return;
-    }
-    if (typeof agent.emoji !== "string" || typeof agent.action_desc !== "string" ||
-        !Array.isArray(agent.pvt_notes) || !agent.pvt_notes.every((note) => typeof note === "string")) {
-      showError(`Invalid emoji, action description or private notes for ${name} in ui-state.json`);
-      return;
-    }
-  }
+  mapScene = this;
   locationMetadata = this.cache.json.get("location-metadata");
   // Keep the underlying technical layer data for location lookup, even when
   // the corresponding overlay is not visible.
@@ -291,66 +283,15 @@ function create() {
   });
   updateLayerVisibility();
 
-  // World notes: draw a 1x1 tile marker and register a clickable target
-  // covering that tile. Depth 999 keeps notes above the map but below agents.
-  mapTargets = [];
-  agents.notes_list.forEach(({ tile, content }, index) => {
-    const x = (tile.x + 0.5) * tilemap.tileWidth;
-    const y = (tile.y + 0.5) * tilemap.tileHeight;
-    this.add.image(x, y, "world-note").setDepth(999);
-    mapTargets.push({
-      type: "note",
-      index,
-      content,
-      bounds: [new Phaser.Geom.Rectangle(tile.x * tilemap.tileWidth,
-        tile.y * tilemap.tileHeight, tilemap.tileWidth, tilemap.tileHeight)]
-    });
-  });
-
-  // Center each sprite on its tile. Frame 1 is the middle frame of the
-  // downward-facing row (standing); depth 1000 draws agents over map layers.
-  Object.entries(agents).filter(([name, agent]) => isAgentEntry(name, agent)).forEach(([name, agent]) => {
-    const { tile, emoji } = agent;
-    const x = (tile.x + 0.5) * tilemap.tileWidth;
-    const y = (tile.y + 0.5) * tilemap.tileHeight;
-    const sprite = this.add.sprite(
-      x,
-      y,
-      `agent:${name}`,
-      1
-    ).setScale(1.25).setDepth(1000);
-    const bubble = this.add.image(x, y - 35, "speech-bubble")
-      .setDisplaySize(48, 28).setDepth(1001);
-    // Center the smaller text within the bubble body, above its tail.
-    this.add.text(x, y - 39, emoji, {
-      fontFamily: '"Segoe UI Emoji", sans-serif',
-      fontSize: "12px"
-    }).setOrigin(0.5).setDepth(1002);
-
-    // An agent's hit area is its sprite plus its speech bubble (world-space).
-    mapTargets.push({ type: "agent", name, agent, bounds: [sprite.getBounds(), bubble.getBounds()] });
-  });
-  // Resolve every pointer interaction in the same order, independent of draw
-  // order: agents before notes; agents alphabetically by name; notes by their
-  // position in notes_list. getMapTarget() returns the first match.
-  mapTargets.sort((a, b) => {
-    if (a.type !== b.type) return a.type === "agent" ? -1 : 1;
-    if (a.type === "agent") return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-    return a.index - b.index;
-  });
-
-  // Build the HTML side of the UI from the same data, then frame the map and
-  // wire up the DOM controls. The notes button stays disabled until now.
+  // Build the map controls once; notes are enabled after a snapshot is loaded.
   mapCamera = this.cameras.main;
   createLocationTree();
-  createAgentList(agents);
-  createNotesList(agents);
+  createAgentList({});
   fitMap();
   enableControls();
-  notesOpen.disabled = false;
-  setStatus(
-    `Loaded ${tilemap.width} × ${tilemap.height} tiles · ${tilemap.layers.length} layers · ${tilemap.tilesets.length} tilesets`
-  );
+  setStatus("Map loaded · choose a recording");
+  sceneReady = true;
+  updateLoadButton();
 
   // Pointer listeners on the canvas (ENTRY POINTS for map interaction).
   // Dragging pans the camera; dividing screen movement by zoom converts it
@@ -414,6 +355,250 @@ function create() {
 
 }
 
+function renderSnapshot(state) {
+  if (!state || typeof state !== "object" || Array.isArray(state) ||
+      !parseSimulationTime(state.sys_time)) {
+    throw new Error("Invalid snapshot time or state");
+  }
+  if (!Array.isArray(state.notes_list) || !state.notes_list.every((note) =>
+    note && typeof note.content === "string" && isValidTile(note.tile))) {
+    throw new Error("Invalid snapshot world notes");
+  }
+  for (const [name, agent] of Object.entries(state)) {
+    if (name === "sys_time" || name === "notes_list") continue;
+    if (!isAgentEntry(name, agent) || !isValidTile(agent.tile) ||
+        !Array.isArray(agent.pvt_notes) ||
+        !agent.pvt_notes.every((note) => typeof note === "string")) {
+      throw new Error(`Invalid snapshot data for ${name}`);
+    }
+    if (!mapScene.textures.exists(`agent:${name}`)) {
+      throw new Error(`No character sprite available for ${name}`);
+    }
+  }
+
+  snapshotObjects.forEach((object) => object.destroy());
+  snapshotObjects = [];
+  mapTargets = [];
+  clearHoveredAgent();
+  updateSimulationTime(state.sys_time);
+
+  state.notes_list.forEach(({ tile, content }, index) => {
+    const x = (tile.x + 0.5) * tilemap.tileWidth;
+    const y = (tile.y + 0.5) * tilemap.tileHeight;
+    snapshotObjects.push(mapScene.add.image(x, y, "world-note").setDepth(999));
+    mapTargets.push({
+      type: "note", index, content,
+      bounds: [new Phaser.Geom.Rectangle(tile.x * tilemap.tileWidth,
+        tile.y * tilemap.tileHeight, tilemap.tileWidth, tilemap.tileHeight)]
+    });
+  });
+
+  Object.entries(state).filter(([name, agent]) => isAgentEntry(name, agent)).forEach(([name, agent]) => {
+    const { tile, emoji } = agent;
+    const x = (tile.x + 0.5) * tilemap.tileWidth;
+    const y = (tile.y + 0.5) * tilemap.tileHeight;
+    const sprite = mapScene.add.sprite(x, y, `agent:${name}`, 1).setScale(1.25).setDepth(1000);
+    const bubble = mapScene.add.image(x, y - 35, "speech-bubble")
+      .setDisplaySize(48, 28).setDepth(1001);
+    const text = mapScene.add.text(x, y - 39, emoji, {
+      fontFamily: '"Segoe UI Emoji", sans-serif', fontSize: "12px"
+    }).setOrigin(0.5).setDepth(1002);
+    snapshotObjects.push(sprite, bubble, text);
+    mapTargets.push({ type: "agent", name, agent, bounds: [sprite.getBounds(), bubble.getBounds()] });
+  });
+  mapTargets.sort((a, b) => {
+    if (a.type !== b.type) return a.type === "agent" ? -1 : 1;
+    if (a.type === "agent") return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    return a.index - b.index;
+  });
+
+  createAgentList(state);
+  createNotesList(state);
+  if (agentDialog.open) {
+    if (openAgentName && isAgentEntry(openAgentName, state[openAgentName])) {
+      showAgentDetails(openAgentName, state[openAgentName]);
+    } else {
+      agentDialog.close();
+    }
+  }
+  notesOpen.disabled = false;
+}
+
+async function fetchJSON(url, signal) {
+  const response = await fetch(url, { cache: "no-store", signal });
+  if (!response.ok) throw new Error(`Request failed (${response.status}): ${url}`);
+  return response.json();
+}
+
+function updateLoadButton() {
+  loadSnapshotButton.disabled = starting || !sceneReady || snapshotSelect.disabled ||
+    selectionSnapshots.length === 0;
+}
+
+async function initializeRecordingControls() {
+  runSelect.addEventListener("change", loadSnapshotChoices);
+  loadSnapshotButton.addEventListener("click", startRecording);
+  playPauseButton.addEventListener("click", () => {
+    if (playing) {
+      pausePlayback();
+    } else if (currentSnapshotIndex < playbackSnapshots.length - 1) {
+      playing = true;
+      updatePlaybackControls();
+      scheduleNextFrame();
+    }
+  });
+  playbackSeek.addEventListener("input", () => {
+    const index = Number(playbackSeek.value);
+    pausePlayback();
+    loadFrame(index);
+  });
+  playbackSpeed.addEventListener("change", () => {
+    if (playing && playTimer !== null) scheduleNextFrame();
+  });
+
+  try {
+    const runs = await fetchJSON("/api/runs");
+    if (!Array.isArray(runs) || runs.some((run) =>
+      !Number.isSafeInteger(run.run_id) || run.run_id < 0 || typeof run.run_name !== "string")) {
+      throw new Error("Invalid run list");
+    }
+    if (runs.length === 0) {
+      recordingMessage.textContent = "No recordings available.";
+      return;
+    }
+    runSelect.replaceChildren(...runs.map((run) =>
+      new Option(`${run.run_id}: ${run.run_name}`, String(run.run_id))));
+    runSelect.disabled = false;
+    await loadSnapshotChoices();
+  } catch (error) {
+    recordingMessage.textContent = `Could not load runs: ${error.message}`;
+  }
+}
+
+async function loadSnapshotChoices() {
+  const version = ++selectionVersion;
+  const runId = runSelect.value;
+  snapshotSelect.disabled = true;
+  selectionSnapshots = [];
+  snapshotSelect.replaceChildren();
+  updateLoadButton();
+  recordingMessage.textContent = "Loading snapshots…";
+  try {
+    const snapshots = await fetchJSON(`/api/runs/${runId}/snapshots`);
+    if (version !== selectionVersion) return;
+    if (!Array.isArray(snapshots) || snapshots.some((snapshot) =>
+      !Number.isSafeInteger(snapshot.snapshot_sequence) || snapshot.snapshot_sequence < 0 ||
+      typeof snapshot.sys_time !== "string")) {
+      throw new Error("Invalid snapshot list");
+    }
+    selectionSnapshots = snapshots;
+    snapshotSelect.replaceChildren(...snapshots.map((snapshot) =>
+      new Option(`${snapshot.snapshot_sequence}: ${snapshot.sys_time}`, String(snapshot.snapshot_sequence))));
+    snapshotSelect.disabled = snapshots.length === 0;
+    recordingMessage.textContent = snapshots.length ? "Choose a starting snapshot." : "This run has no snapshots.";
+    updateLoadButton();
+  } catch (error) {
+    if (version === selectionVersion) {
+      recordingMessage.textContent = `Could not load snapshots: ${error.message}`;
+    }
+  }
+}
+
+async function startRecording() {
+  pausePlayback();
+  starting = true;
+  runSelect.disabled = true;
+  snapshotSelect.disabled = true;
+  updateLoadButton();
+  playbackControls.hidden = true;
+  playbackRunId = runSelect.value;
+  playbackSnapshots = selectionSnapshots.slice();
+  currentSnapshotIndex = -1;
+  const index = playbackSnapshots.findIndex((snapshot) =>
+    String(snapshot.snapshot_sequence) === snapshotSelect.value);
+  try {
+    if (index < 0) throw new Error("Select a snapshot");
+    if (await loadFrame(index)) playbackControls.hidden = false;
+  } catch (error) {
+    recordingMessage.textContent = `Could not start recording: ${error.message}`;
+  } finally {
+    starting = false;
+    runSelect.disabled = false;
+    snapshotSelect.disabled = selectionSnapshots.length === 0;
+    updateLoadButton();
+  }
+}
+
+async function loadFrame(index) {
+  if (frameController) frameController.abort();
+  const controller = new AbortController();
+  frameController = controller;
+  const version = ++frameVersion;
+  const snapshot = playbackSnapshots[index];
+  updatePlaybackControls();
+  try {
+    const state = await fetchJSON(
+      `/api/runs/${playbackRunId}/snapshots/${snapshot.snapshot_sequence}/state`,
+      controller.signal
+    );
+    if (version !== frameVersion) return false;
+    renderSnapshot(state);
+    currentSnapshotIndex = index;
+    updatePlaybackControls();
+    recordingMessage.textContent = `Run ${playbackRunId} · snapshot ${snapshot.snapshot_sequence}`;
+    setStatus("Recording loaded");
+    return true;
+  } catch (error) {
+    if (version === frameVersion && error.name !== "AbortError") {
+      recordingMessage.textContent = `Could not load snapshot: ${error.message}`;
+      if (currentSnapshotIndex >= 0) playbackSeek.value = String(currentSnapshotIndex);
+    }
+    return false;
+  } finally {
+    if (version === frameVersion) {
+      frameController = null;
+      updatePlaybackControls();
+    }
+  }
+}
+
+function updatePlaybackControls() {
+  playPauseButton.textContent = playing ? "Pause" : "Play";
+  playPauseButton.disabled = !playing && (frameController !== null ||
+    currentSnapshotIndex < 0 || currentSnapshotIndex >= playbackSnapshots.length - 1);
+  playbackSeek.max = String(Math.max(0, playbackSnapshots.length - 1));
+  playbackSeek.value = String(Math.max(0, currentSnapshotIndex));
+  const snapshot = playbackSnapshots[currentSnapshotIndex];
+  playbackPosition.textContent = snapshot
+    ? `Snapshot ${snapshot.snapshot_sequence} (${currentSnapshotIndex + 1}/${playbackSnapshots.length})` : "";
+}
+
+function pausePlayback() {
+  playing = false;
+  if (playTimer !== null) clearTimeout(playTimer);
+  playTimer = null;
+  if (frameController) {
+    frameController.abort();
+    frameController = null;
+    frameVersion++;
+  }
+  updatePlaybackControls();
+}
+
+function scheduleNextFrame() {
+  if (playTimer !== null) clearTimeout(playTimer);
+  playTimer = setTimeout(async () => {
+    playTimer = null;
+    const loaded = await loadFrame(currentSnapshotIndex + 1);
+    if (!playing) return;
+    if (!loaded || currentSnapshotIndex >= playbackSnapshots.length - 1) {
+      pausePlayback();
+    } else {
+      scheduleNextFrame();
+    }
+  }, 1000 / Number(playbackSpeed.value));
+}
+
 // Return the highest-priority agent/note under the pointer, or null. The
 // pointer is converted from screen space to world space first.
 function getMapTarget(pointer) {
@@ -458,18 +643,22 @@ function isValidTile(tile) {
 
 // Show `sys_time` in the header and pick the time-of-day scene for the header
 // artwork (CSS reads the data-time-of-day attribute). Returns false if the
-// timestamp is missing or unparseable. The JSON is a snapshot: the displayed
-// time changes only when it is reloaded.
+// timestamp is missing or unparseable. UTC is used only to preserve the
+// timezone-free simulation wall-clock fields in every browser timezone.
+function parseSimulationTime(timestamp) {
+  if (typeof timestamp !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(timestamp)) {
+    return null;
+  }
+  const date = new Date(`${timestamp}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 function updateSimulationTime(timestamp) {
-  if (typeof timestamp !== "string" || !timestamp.trim()) {
-    return false;
-  }
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) {
-    return false;
-  }
+  const date = parseSimulationTime(timestamp);
+  if (!date) return false;
   // morning 06-11, afternoon 12-16, evening 17-20, night 21-05
-  const hour = date.getHours();
+  const hour = date.getUTCHours();
   const period = hour >= 6 && hour < 12 ? "morning"
     : hour >= 12 && hour < 17 ? "afternoon"
     : hour >= 17 && hour < 21 ? "evening" : "night";
@@ -478,7 +667,7 @@ function updateSimulationTime(timestamp) {
   simulationTime.dateTime = timestamp;
   simulationTime.textContent = new Intl.DateTimeFormat(undefined, {
     month: "short", day: "numeric", year: "numeric",
-    hour: "numeric", minute: "2-digit"
+    hour: "numeric", minute: "2-digit", timeZone: "UTC"
   }).format(date);
   return true;
 }
@@ -560,7 +749,7 @@ function createAgentList(agents) {
   });
 
   // Case-insensitive substring filter; shows an empty message if nothing matches.
-  agentSearch.addEventListener("input", () => {
+  agentSearch.oninput = () => {
     const query = agentSearch.value.trim().toLocaleLowerCase();
     let visible = 0;
     entries.forEach((entry) => {
@@ -570,7 +759,8 @@ function createAgentList(agents) {
     });
     agentList.hidden = visible === 0;
     agentEmpty.hidden = visible !== 0;
-  });
+  };
+  agentSearch.dispatchEvent(new Event("input"));
 }
 
 // Create an icon-only button (20x20 SVG with one path) with an accessible
@@ -693,6 +883,7 @@ function showWorldNote(index) {
 // Fill and open the agent profile dialog. Opened from the sidebar's profile
 // button and by clicking an agent on the map.
 function showAgentDetails(name, agent) {
+  openAgentName = name;
   document.getElementById("agent-dialog-name").textContent = agentFilename(name).replaceAll("_", " ");
   document.getElementById("agent-dialog-profile").src = `characters/profile/${agentFilename(name)}.png`;
   document.getElementById("agent-dialog-tile").textContent = `Tile ${agent.tile.x}, ${agent.tile.y}`;
@@ -706,8 +897,10 @@ function showAgentDetails(name, agent) {
     notes.append(item);
   });
   document.getElementById("agent-dialog-no-notes").hidden = agent.pvt_notes.length > 0;
-  agentDialog.showModal();
-  agentDialogClose.focus();
+  if (!agentDialog.open) {
+    agentDialog.showModal();
+    agentDialogClose.focus();
+  }
 }
 
 // Phaser stores each map layer as rows of tiles; this returns that grid.
@@ -903,7 +1096,7 @@ function updateHoverInfo(pointer) {
   const sector = getName(locationLayers.sector, locationMetadata.sector);
   const arena = getName(locationLayers.arena, locationMetadata.arena);
   const object = getName(locationLayers.object, locationMetadata.object);
-  // The status bar displays one-based tile numbers, unlike ui-state.json.
+  // The status bar displays one-based tile numbers, unlike snapshot data.
   document.getElementById("hover-tile").textContent = `${tileX + 1}, ${tileY + 1}`;
   document.getElementById("hover-sector").textContent = sector;
   document.getElementById("hover-arena").textContent = arena;
@@ -987,7 +1180,7 @@ function enableControls() {
   // already typing in a field.
   document.addEventListener("keydown", (event) => {
     if (event.key === "/" && !agentDialog.open && !notesDialog.open &&
-        !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) &&
         !document.activeElement.isContentEditable) {
       event.preventDefault();
       (document.getElementById("agents-section").hidden ? locationSearch : agentSearch).focus();
@@ -1193,7 +1386,7 @@ function setStatus(message) {
   statusIndicator.classList.add("is-ready");
 }
 
-// ...or failure (loader errors and invalid ui-state.json end up here).
+// ...or failure while loading the map assets.
 function showError(message) {
   statusElement.textContent = `Unable to load the map: ${message}`;
   statusElement.classList.add("error");

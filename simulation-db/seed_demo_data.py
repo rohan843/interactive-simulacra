@@ -10,7 +10,7 @@ import duckdb
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = Path(__file__).with_name("simulation.duckdb")
-STATE_PATH = ROOT / "map-ui" / "ui-state.json"
+STATE_PATH = Path(__file__).with_name("demo-initial-state.json")
 MAP_PATH = ROOT / "map-ui" / "map-assets" / "the_ville_jan7-2.json"
 RUNS = (
     (0, "Demo: original timeline"),

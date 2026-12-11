@@ -129,7 +129,7 @@ class ViewerServerTests(unittest.TestCase):
         self.assertEqual((status, headers["Location"]), (302, "/map-ui/"))
         status, headers, _ = self.request("/map-ui")
         self.assertEqual((status, headers["Location"]), (302, "/map-ui/"))
-        for path in ("/map-ui/", "/map-ui/viewer.js", "/map-ui/ui-state.json?v=1",
+        for path in ("/map-ui/", "/map-ui/viewer.js",
                      "/map-ui/map-assets/location-metadata.json"):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 200)
@@ -139,6 +139,7 @@ class ViewerServerTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path, "HEAD")[0], 404)
         self.assertEqual(self.request("/map-ui/%2e%2e/simulation-db/simulation.duckdb")[0], 404)
+        self.assertEqual(self.request("/map-ui/ui-state.json")[0], 404)
 
     def test_missing_database_does_not_get_created(self):
         with tempfile.TemporaryDirectory() as directory:
