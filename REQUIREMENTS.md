@@ -150,8 +150,8 @@ marked as:
 | PLN-03 | The UI refreshes from updated state (new snapshot per time step) without a page reload; the details of the refresh are still to be designed. | 🔜 |
 | PLN-04 | Refactor toward a **UI frontend ⇄ server ⇄ simulation logs database** pattern. | 🔜 |
 | PLN-05 | Full responsive behavior beyond the current basic rules. | 🔜 |
-| PLN-06 | The Python server serves the UI and assets over HTTP and supplies recorded snapshot data through an API. The simulation runs separately; the viewer is not a live simulation monitor or controller. | 🔜 |
-| PLN-07 | Store completed simulation recordings in server-side DuckDB. The server queries the database and sends requested data, not the whole database, to the UI. | 🔜 |
+| PLN-06 | The Python server serves the UI and assets over HTTP and supplies recorded snapshot data through an API. The simulation runs separately; the viewer is not a live simulation monitor or controller. | ✅ |
+| PLN-07 | Store completed simulation recordings in server-side DuckDB. The server queries the database and makes requested data available, not the whole database. UI integration and production ingestion remain planned. | ✅ |
 
 ## 3. Data requirements
 
@@ -170,8 +170,8 @@ marked as:
 
 ### 3.2 Planned recorded-state data
 
-The current file-based requirements above remain in effect until the server
-and database are implemented. The schema and relationships are documented in
+The current file-based requirements above remain in effect until the UI
+uses the server API. The schema and relationships are documented in
 [ARCHITECTURE.md](./ARCHITECTURE.md); the DuckDB DDL is in
 [schema.sql](./simulation-db/schema.sql).
 
@@ -182,7 +182,7 @@ and database are implemented. The schema and relationships are documented in
 | DAT-11 | Use distinct, stable agent names as identities and record each snapshot's agent UI state. | 🔜 |
 | DAT-12 | Give each physical note an identity and immutable text. Each note has at most one placement per snapshot: an agent or a world tile, never both. | 🔜 |
 | DAT-13 | Share identical note text by a string `text_string_id` generated from a hash and a collision-disambiguating suffix; compare text before reusing an ID. Rely on DuckDB's internal compression rather than application-level decompression. | 🔜 |
-| DAT-14 | Reconstruct the existing UI-state JSON shape from the selected snapshot. Sort notes by `text_string_id`, then `note_id`; this order determines priority when world notes overlap. Note lifecycle completeness rules remain to be decided. | 🔜 |
+| DAT-14 | Reconstruct the existing UI-state JSON shape from the selected snapshot. Sort notes by `text_string_id`, then `note_id`; this order determines priority when world notes overlap. Note lifecycle completeness rules remain to be decided. | ✅ |
 | DAT-15 | Record each branch in a separate `run_branches` table: the child run is the primary key and references a run; the non-null parent run and sequence together reference a snapshot. An original run has no branch row. | 🔜 |
 | DAT-16 | Enforce `parent_run_id < child_run_id` with a database check for every branch, guarding against violations of the simulation's run-ID rule and preventing self-parenting and ancestry cycles. | 🔜 |
 | DAT-17 | A branched run has its own potentially modified, complete starting state; its parent link is provenance and does not implicitly copy or display parent snapshots. Viewing a run shows only its snapshots. | 🔜 |
