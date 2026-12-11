@@ -13,11 +13,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The Ville Map Workbench</title>
-    <link rel="stylesheet" href="style.css?v=15" />
+    <link rel="stylesheet" href="style.css?v=17" />
     <!-- Phaser renders the map on a canvas inside #game-container. -->
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.55.2/dist/phaser.min.js"></script>
     <!-- defer: runs after the DOM exists, so viewer.js can look up elements. -->
-    <script src="viewer.js?v=18" defer></script>
+    <script src="viewer.js?v=21" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -159,17 +159,16 @@
         <!-- Map stage: Phaser appends its <canvas> into #game-container. The
              tooltip and control buttons are HTML layered over the canvas. -->
         <main class="map-stage" aria-label="Map">
-          <div id="game-container" class="map-frame">
+          <div id="game-container" class="map-frame is-dag-view">
             <div class="recording-controls">
-              <section class="recording-box" aria-label="Choose recording">
-                <strong>Choose recording</strong>
-                <label>Run <select id="run-select" disabled></select></label>
-                <label>Snapshot <select id="snapshot-select" disabled></select></label>
-                <button id="load-snapshot" type="button" disabled>Load snapshot</button>
+              <section id="dag-controls" class="recording-box" aria-label="Choose a run or snapshot">
+                <strong>Choose a run or snapshot</strong>
                 <p id="recording-message" role="status">Loading recordings…</p>
+                <button id="city-view" type="button" hidden>Return to city</button>
               </section>
               <section id="playback-controls" class="recording-box" aria-label="Playback" hidden>
                 <strong>Playback</strong>
+                <button id="dag-view-toggle" type="button">View runs</button>
                 <button id="play-pause" type="button">Play</button>
                 <label>Seek
                   <input id="playback-seek" type="range" min="0" max="0" value="0" aria-label="Seek snapshot" />
@@ -183,8 +182,14 @@
                     <option value="4">4×</option>
                   </select>
                 </label>
+                <p id="playback-message" role="status"></p>
               </section>
             </div>
+            <section id="run-dag" class="run-dag" aria-label="Runs and snapshots">
+              <div class="run-dag-scroll">
+                <svg id="run-dag-svg" role="group" aria-label="Run and snapshot graph"></svg>
+              </div>
+            </section>
             <!-- Follows the pointer over an agent/note (positionAgentTooltip). -->
             <div id="agent-tooltip" class="agent-tooltip" role="tooltip" hidden></div>
             <div class="map-control-stack">

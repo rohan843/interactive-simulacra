@@ -244,16 +244,16 @@ The read-only JSON endpoints are:
 - `GET /api/runs/0/snapshots/0/state` returns the UI-state projection described
   above, including empty private and world note arrays when appropriate.
 
-The selector defaults to the first listed run and its first available snapshot;
-the user may choose another run and snapshot before loading it. Unknown runs,
-snapshots and API paths return HTTP 404
-with a JSON `error` field. Timestamps are timezone-free ISO 8601 simulation
-wall-clock values. The user can play, pause, seek and choose 0.5×, 1×, 2× or
-4× speed after loading a snapshot. At 1× playback waits one second between
-snapshot loads regardless of simulation-time gaps; network and rendering time
-add to this. Seeking pauses playback, and playback stops at the last snapshot.
-Snapshots update discretely, not with interpolated movement. The server does
-not keep playback state. A run/snapshot DAG remains future work.
+The map canvas area opens with a run/snapshot DAG. Each run occupies a lane with
+its snapshots in sequence order; branch arrows connect a child run to the
+snapshot it forked from. Selecting a run opens its first snapshot, while
+selecting a snapshot opens that exact state. In city view, the user can play,
+pause, seek and choose 0.5×, 1×, 2× or 4× speed. Switching back to the DAG
+pauses playback; returning to city view keeps the current snapshot paused.
+At 1× playback waits one second between snapshot loads regardless of
+simulation-time gaps; network and rendering time add to this. Seeking pauses
+playback, and playback stops at the last snapshot. Snapshots update discretely,
+not with interpolated movement. The server does not keep playback state.
 
 ## 3. Current UI code flow, entry points and listeners
 
@@ -287,10 +287,13 @@ flowchart TD
 
     subgraph Recording["Recording selection and playback"]
         Page --> Init["initializeRecordingControls()"]:::entry
-        Init --> Runs["Fetch runs and snapshot choices"]
-        Runs --> Load["Load snapshot / seek / playback"]:::entry
+        Init --> Runs["Fetch runs and snapshots"]
+        Runs --> Dag["renderRunDag()<br/>selectable run and snapshot nodes"]
+        Dag -->|select run or snapshot| Load["startRecording()"]:::entry
         Load --> Frame["loadFrame() fetches state"]
         Frame --> Render["renderSnapshot() validates and updates scene"]
+        Render -->|city view| Playback["Play / pause / seek / speed"]
+        Playback -->|View runs; pause playback| Dag
         Frame -->|failure| RecordingError["Show recording error"]
         Render --> NoteSprites["Note markers → mapTargets"]
         Render --> AgentSprites["Agent sprite + bubble + emoji<br/>→ mapTargets, then sort"]

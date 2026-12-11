@@ -113,11 +113,14 @@ const agentDialogClose = document.getElementById("agent-dialog-close");
 const notesOpen = document.getElementById("notes-open");
 const notesDialog = document.getElementById("notes-dialog");
 const notesDialogClose = document.getElementById("notes-dialog-close");
-const runSelect = document.getElementById("run-select");
-const snapshotSelect = document.getElementById("snapshot-select");
-const loadSnapshotButton = document.getElementById("load-snapshot");
+const dagControls = document.getElementById("dag-controls");
+const cityViewButton = document.getElementById("city-view");
+const dagViewToggle = document.getElementById("dag-view-toggle");
+const runDag = document.getElementById("run-dag");
+const runDagSvg = document.getElementById("run-dag-svg");
 const recordingMessage = document.getElementById("recording-message");
 const playbackControls = document.getElementById("playback-controls");
+const playbackMessage = document.getElementById("playback-message");
 const playPauseButton = document.getElementById("play-pause");
 const playbackSeek = document.getElementById("playback-seek");
 const playbackPosition = document.getElementById("playback-position");
@@ -161,11 +164,11 @@ let sceneReady = false;
 let mapScene;
 let snapshotObjects = [];
 let openAgentName = null;
-let selectionSnapshots = [];
+let recordingRuns = [];
+let snapshotsByRun = new Map();
 let playbackSnapshots = [];
 let playbackRunId = null;
 let currentSnapshotIndex = -1;
-let selectionVersion = 0;
 let frameVersion = 0;
 let frameController = null;
 let playTimer = null;
@@ -289,9 +292,8 @@ function create() {
   createAgentList({});
   fitMap();
   enableControls();
-  setStatus("Map loaded · choose a recording");
+  setStatus("Map loaded · choose a run or snapshot");
   sceneReady = true;
-  updateLoadButton();
 
   // Pointer listeners on the canvas (ENTRY POINTS for map interaction).
   // Dragging pans the camera; dividing screen movement by zoom converts it
@@ -430,14 +432,9 @@ async function fetchJSON(url, signal) {
   return response.json();
 }
 
-function updateLoadButton() {
-  loadSnapshotButton.disabled = starting || !sceneReady || snapshotSelect.disabled ||
-    selectionSnapshots.length === 0;
-}
-
 async function initializeRecordingControls() {
-  runSelect.addEventListener("change", loadSnapshotChoices);
-  loadSnapshotButton.addEventListener("click", startRecording);
+  dagViewToggle.addEventListener("click", showDagView);
+  cityViewButton.addEventListener("click", showCityView);
   playPauseButton.addEventListener("click", () => {
     if (playing) {
       pausePlayback();
@@ -459,73 +456,247 @@ async function initializeRecordingControls() {
   try {
     const runs = await fetchJSON("/api/runs");
     if (!Array.isArray(runs) || runs.some((run) =>
-      !Number.isSafeInteger(run.run_id) || run.run_id < 0 || typeof run.run_name !== "string")) {
+      !Number.isSafeInteger(run.run_id) || run.run_id < 0 ||
+      typeof run.run_name !== "string" ||
+      !(run.parent_snapshot === null || (
+        run.parent_snapshot &&
+        Number.isSafeInteger(run.parent_snapshot.run_id) &&
+        Number.isSafeInteger(run.parent_snapshot.snapshot_sequence)
+      )))) {
       throw new Error("Invalid run list");
     }
     if (runs.length === 0) {
-      recordingMessage.textContent = "No recordings available.";
+      setRecordingMessage("No recordings available.");
       return;
     }
-    runSelect.replaceChildren(...runs.map((run) =>
-      new Option(`${run.run_id}: ${run.run_name}`, String(run.run_id))));
-    runSelect.disabled = false;
-    await loadSnapshotChoices();
+    recordingRuns = runs;
+    const snapshotLists = await Promise.all(runs.map(async (run) => {
+      const snapshots = await fetchJSON(`/api/runs/${run.run_id}/snapshots`);
+      if (!Array.isArray(snapshots) || snapshots.some((snapshot) =>
+        !Number.isSafeInteger(snapshot.snapshot_sequence) || snapshot.snapshot_sequence < 0 ||
+        typeof snapshot.sys_time !== "string")) {
+        throw new Error(`Invalid snapshot list for run ${run.run_id}`);
+      }
+      return [String(run.run_id), snapshots];
+    }));
+    snapshotsByRun = new Map(snapshotLists);
+    validateRunParents();
+    renderRunDag();
+    setRecordingMessage("Select a run to open its first snapshot, or choose a snapshot.");
   } catch (error) {
-    recordingMessage.textContent = `Could not load runs: ${error.message}`;
+    setRecordingMessage(`Could not load runs: ${error.message}`);
   }
 }
 
-async function loadSnapshotChoices() {
-  const version = ++selectionVersion;
-  const runId = runSelect.value;
-  snapshotSelect.disabled = true;
-  selectionSnapshots = [];
-  snapshotSelect.replaceChildren();
-  updateLoadButton();
-  recordingMessage.textContent = "Loading snapshots…";
-  try {
-    const snapshots = await fetchJSON(`/api/runs/${runId}/snapshots`);
-    if (version !== selectionVersion) return;
-    if (!Array.isArray(snapshots) || snapshots.some((snapshot) =>
-      !Number.isSafeInteger(snapshot.snapshot_sequence) || snapshot.snapshot_sequence < 0 ||
-      typeof snapshot.sys_time !== "string")) {
-      throw new Error("Invalid snapshot list");
-    }
-    selectionSnapshots = snapshots;
-    snapshotSelect.replaceChildren(...snapshots.map((snapshot) =>
-      new Option(`${snapshot.snapshot_sequence}: ${snapshot.sys_time}`, String(snapshot.snapshot_sequence))));
-    snapshotSelect.disabled = snapshots.length === 0;
-    recordingMessage.textContent = snapshots.length ? "Choose a starting snapshot." : "This run has no snapshots.";
-    updateLoadButton();
-  } catch (error) {
-    if (version === selectionVersion) {
-      recordingMessage.textContent = `Could not load snapshots: ${error.message}`;
+function setRecordingMessage(message) {
+  recordingMessage.textContent = message;
+  playbackMessage.textContent = message;
+}
+
+function validateRunParents() {
+  const runsById = new Map(recordingRuns.map((run) => [run.run_id, run]));
+  for (const run of recordingRuns) {
+    if (run.parent_snapshot === null) continue;
+    const parentRun = runsById.get(run.parent_snapshot.run_id);
+    const parentSnapshots = snapshotsByRun.get(String(run.parent_snapshot.run_id));
+    if (!parentRun || !parentSnapshots.some((snapshot) =>
+      snapshot.snapshot_sequence === run.parent_snapshot.snapshot_sequence)) {
+      throw new Error(`Invalid parent snapshot for run ${run.run_id}`);
     }
   }
 }
 
-async function startRecording() {
+function renderRunDag() {
+  const namespace = "http://www.w3.org/2000/svg";
+  const width = 1220;
+  const firstNodeX = 220;
+  const rowGap = 78;
+  const maxSnapshots = Math.max(1, ...recordingRuns.map((run) =>
+    snapshotsByRun.get(String(run.run_id)).length));
+  const nodeGap = maxSnapshots > 1 ? (width - firstNodeX - 40) / (maxSnapshots - 1) : 0;
+  const height = 52 + Math.max(1, recordingRuns.length) * rowGap;
+  runDagSvg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  runDagSvg.setAttribute("width", String(width));
+  runDagSvg.setAttribute("height", String(height));
+  runDagSvg.replaceChildren();
+
+  const element = (name, attributes, text) => {
+    const node = document.createElementNS(namespace, name);
+    Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, String(value)));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const positions = new Map();
+  const rows = recordingRuns.map((run, rowIndex) => {
+    const snapshots = snapshotsByRun.get(String(run.run_id));
+    const y = 52 + rowIndex * rowGap;
+    const runRow = { run, snapshots, y, nodes: [] };
+    snapshots.forEach((snapshot, snapshotIndex) => {
+      const x = firstNodeX + snapshotIndex * nodeGap;
+      const position = { x, y };
+      positions.set(`${run.run_id}:${snapshot.snapshot_sequence}`, position);
+      runRow.nodes.push({ snapshot, position });
+    });
+    return runRow;
+  });
+
+  const defs = element("defs", {});
+  const marker = element("marker", {
+    id: "run-dag-arrow", viewBox: "0 0 10 10", refX: "8", refY: "5",
+    markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse"
+  });
+  marker.append(element("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "#61c2a2" }));
+  defs.append(marker);
+  runDagSvg.append(defs);
+
+  rows.forEach(({ run, y }) => {
+    if (run.parent_snapshot === null) return;
+    const parent = positions.get(
+      `${run.parent_snapshot.run_id}:${run.parent_snapshot.snapshot_sequence}`
+    );
+    const childRow = rows.find((row) => row.run.run_id === run.run_id);
+    const childSnapshot = childRow.snapshots[0];
+    const child = childSnapshot
+      ? positions.get(`${run.run_id}:${childSnapshot.snapshot_sequence}`)
+      : null;
+    if (!parent || !child) return;
+    const midY = (parent.y + child.y) / 2;
+    const edge = element("path", {
+      class: "run-dag-edge",
+      d: `M ${parent.x} ${parent.y} C ${parent.x} ${midY}, ${child.x} ${midY}, ${child.x} ${child.y}`,
+      "marker-end": "url(#run-dag-arrow)",
+      "aria-label": `Run ${run.run_id} branches from run ${run.parent_snapshot.run_id} snapshot ${run.parent_snapshot.snapshot_sequence}`
+    });
+    const title = element(
+      "title",
+      {},
+      `Run ${run.run_id} branches from run ${run.parent_snapshot.run_id}, snapshot ${run.parent_snapshot.snapshot_sequence}`
+    );
+    edge.append(title);
+    runDagSvg.append(edge);
+  });
+
+  rows.forEach(({ run, snapshots, y, nodes }) => {
+    const rowEndX = nodes.length ? nodes[nodes.length - 1].position.x : firstNodeX;
+    runDagSvg.append(element("line", {
+      class: "run-dag-track", x1: firstNodeX, y1: y, x2: rowEndX, y2: y
+    }));
+
+    const runButton = element("g", {
+      class: `run-dag-run${snapshots.length ? "" : " is-empty"}`,
+      role: snapshots.length ? "button" : "img",
+      tabindex: snapshots.length ? "0" : "-1",
+      "aria-label": snapshots.length
+        ? `Open run ${run.run_id}, ${run.run_name}, at its first snapshot`
+        : `Run ${run.run_id}, ${run.run_name}, has no snapshots`
+    });
+    runButton.append(
+      element("rect", { x: 14, y: y - 28, width: 184, height: 56, rx: 7 }),
+      element("text", { x: 26, y: y - 4, class: "run-dag-run-id" }, `RUN ${run.run_id}`),
+      element("text", {
+        x: 26, y: y + 15, class: "run-dag-run-name",
+        textLength: "158", lengthAdjust: "spacingAndGlyphs"
+      }, run.run_name)
+    );
+    if (snapshots.length) {
+      const openRun = () => startRecording(run.run_id, snapshots[0].snapshot_sequence);
+      runButton.addEventListener("click", openRun);
+      runButton.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openRun();
+        }
+      });
+    }
+    runDagSvg.append(runButton);
+
+    nodes.forEach(({ snapshot, position }) => {
+      const { x, y: nodeY } = position;
+      const node = element("g", {
+        class: "run-dag-snapshot",
+        role: "button",
+        tabindex: "0",
+        "aria-label": `Open run ${run.run_id}, snapshot ${snapshot.snapshot_sequence}, ${snapshot.sys_time}`
+      });
+      const time = (snapshot.sys_time.split("T")[1] || "").slice(0, 5);
+      node.append(
+        element("circle", { cx: x, cy: nodeY, r: 18 }),
+        element("text", { x, y: nodeY + 4 }, String(snapshot.snapshot_sequence)),
+        element("text", { x, y: nodeY + 31, class: "run-dag-time" }, time)
+      );
+      node.append(element(
+        "title",
+        {},
+        `Run ${run.run_id} · snapshot ${snapshot.snapshot_sequence} · ${snapshot.sys_time}`
+      ));
+      const openSnapshot = () => startRecording(run.run_id, snapshot.snapshot_sequence);
+      node.addEventListener("click", openSnapshot);
+      node.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openSnapshot();
+        }
+      });
+      runDagSvg.append(node);
+    });
+  });
+}
+
+function showDagView() {
+  pausePlayback();
+  gameContainer.classList.add("is-dag-view");
+  runDag.hidden = false;
+  dagControls.hidden = false;
+  playbackControls.hidden = true;
+  cityViewButton.hidden = playbackRunId === null;
+}
+
+function showCityView() {
+  if (playbackRunId === null) return;
+  pausePlayback();
+  gameContainer.classList.remove("is-dag-view");
+  runDag.hidden = true;
+  dagControls.hidden = true;
+  playbackControls.hidden = false;
+  cityViewButton.hidden = true;
+}
+
+async function startRecording(runId, snapshotSequence) {
+  if (starting) return;
   pausePlayback();
   starting = true;
-  runSelect.disabled = true;
-  snapshotSelect.disabled = true;
-  updateLoadButton();
-  playbackControls.hidden = true;
-  playbackRunId = runSelect.value;
-  playbackSnapshots = selectionSnapshots.slice();
+  setRecordingMessage(`Loading run ${runId}, snapshot ${snapshotSequence}…`);
+  const previousPlayback = {
+    runId: playbackRunId,
+    snapshots: playbackSnapshots,
+    index: currentSnapshotIndex
+  };
+  playbackRunId = String(runId);
+  playbackSnapshots = snapshotsByRun.get(playbackRunId).slice();
   currentSnapshotIndex = -1;
   const index = playbackSnapshots.findIndex((snapshot) =>
-    String(snapshot.snapshot_sequence) === snapshotSelect.value);
+    snapshot.snapshot_sequence === snapshotSequence);
   try {
     if (index < 0) throw new Error("Select a snapshot");
-    if (await loadFrame(index)) playbackControls.hidden = false;
+    if (await loadFrame(index)) {
+      showCityView();
+    } else {
+      playbackRunId = previousPlayback.runId;
+      playbackSnapshots = previousPlayback.snapshots;
+      currentSnapshotIndex = previousPlayback.index;
+      cityViewButton.hidden = playbackRunId === null;
+      updatePlaybackControls();
+    }
   } catch (error) {
-    recordingMessage.textContent = `Could not start recording: ${error.message}`;
+    setRecordingMessage(`Could not start recording: ${error.message}`);
+    playbackRunId = previousPlayback.runId;
+    playbackSnapshots = previousPlayback.snapshots;
+    currentSnapshotIndex = previousPlayback.index;
+    cityViewButton.hidden = playbackRunId === null;
   } finally {
     starting = false;
-    runSelect.disabled = false;
-    snapshotSelect.disabled = selectionSnapshots.length === 0;
-    updateLoadButton();
+    cityViewButton.disabled = false;
+    updatePlaybackControls();
   }
 }
 
@@ -545,12 +716,12 @@ async function loadFrame(index) {
     renderSnapshot(state);
     currentSnapshotIndex = index;
     updatePlaybackControls();
-    recordingMessage.textContent = `Run ${playbackRunId} · snapshot ${snapshot.snapshot_sequence}`;
+    setRecordingMessage(`Run ${playbackRunId} · snapshot ${snapshot.snapshot_sequence}`);
     setStatus("Recording loaded");
     return true;
   } catch (error) {
     if (version === frameVersion && error.name !== "AbortError") {
-      recordingMessage.textContent = `Could not load snapshot: ${error.message}`;
+      setRecordingMessage(`Could not load snapshot: ${error.message}`);
       if (currentSnapshotIndex >= 0) playbackSeek.value = String(currentSnapshotIndex);
     }
     return false;
@@ -564,8 +735,12 @@ async function loadFrame(index) {
 
 function updatePlaybackControls() {
   playPauseButton.textContent = playing ? "Pause" : "Play";
-  playPauseButton.disabled = !playing && (frameController !== null ||
-    currentSnapshotIndex < 0 || currentSnapshotIndex >= playbackSnapshots.length - 1);
+  playPauseButton.disabled = starting || (!playing && (frameController !== null ||
+    currentSnapshotIndex < 0 || currentSnapshotIndex >= playbackSnapshots.length - 1));
+  playbackSeek.disabled = starting || currentSnapshotIndex < 0;
+  playbackSpeed.disabled = starting;
+  dagViewToggle.disabled = starting;
+  cityViewButton.disabled = starting;
   playbackSeek.max = String(Math.max(0, playbackSnapshots.length - 1));
   playbackSeek.value = String(Math.max(0, currentSnapshotIndex));
   const snapshot = playbackSnapshots[currentSnapshotIndex];

@@ -12,7 +12,7 @@
  *   9. Responsive overrides (@media)
  *
  * State classes toggled by viewer.js: .is-collapsed, .left-collapsed,
- * .right-collapsed, .is-dragging, .is-resizing, .is-ready, .selected,
+ * .right-collapsed, .is-dag-view, .is-dragging, .is-resizing, .is-ready, .selected,
  * .is-highlighted; and the data-time-of-day attribute on .app-header.
  */
 
@@ -882,6 +882,138 @@ details[open] > summary .tree-caret {
   flex-basis: 100%;
   margin: 0;
   color: var(--muted);
+}
+
+#playback-message {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+}
+
+.run-dag {
+  position: absolute;
+  z-index: 2;
+  inset: 76px 10px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(15, 22, 31, 0.96);
+}
+
+.run-dag[hidden] {
+  display: none;
+}
+
+.run-dag-scroll {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+
+#run-dag-svg {
+  display: block;
+  width: 1220px;
+  height: auto;
+  max-width: none;
+  overflow: visible;
+  color: var(--text);
+  font-family: inherit;
+}
+
+.run-dag-track {
+  stroke: #344252;
+  stroke-width: 2;
+}
+
+.run-dag-edge {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 5 5;
+  stroke-width: 2;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.run-dag-run {
+  cursor: pointer;
+  outline: none;
+}
+
+.run-dag-run rect {
+  fill: #18232f;
+  stroke: #354456;
+  transition: fill 120ms ease, stroke 120ms ease;
+}
+
+.run-dag-run text {
+  fill: var(--text);
+  pointer-events: none;
+}
+
+.run-dag-run .run-dag-run-id {
+  fill: var(--accent);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+}
+
+.run-dag-run .run-dag-run-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.run-dag-run:hover rect,
+.run-dag-run:focus rect,
+.run-dag-run.is-empty rect {
+  fill: #202e3c;
+  stroke: var(--accent);
+}
+
+.run-dag-run.is-empty {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.run-dag-snapshot {
+  cursor: pointer;
+  outline: none;
+}
+
+.run-dag-snapshot circle {
+  fill: #1a2632;
+  stroke: #728396;
+  stroke-width: 2;
+  transition: fill 120ms ease, stroke 120ms ease, r 120ms ease;
+}
+
+.run-dag-snapshot text {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  text-anchor: middle;
+}
+
+.run-dag-snapshot .run-dag-time {
+  fill: var(--muted);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.run-dag-snapshot:hover circle,
+.run-dag-snapshot:focus circle {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+#game-container.is-dag-view canvas {
+  visibility: hidden;
+}
+
+#game-container.is-dag-view .map-control-stack,
+#game-container.is-dag-view .agent-tooltip {
+  display: none;
 }
 
 /* Grab cursor on the map; .is-dragging is set during a pan. */

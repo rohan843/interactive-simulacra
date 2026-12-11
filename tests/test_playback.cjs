@@ -7,18 +7,28 @@ const vm = require("node:vm");
 class Element {
   constructor() {
     this.listeners = {};
+    this.attributes = {};
+    this.children = [];
     this.value = "";
     this.disabled = false;
     this.hidden = false;
     this.textContent = "";
-    this.classList = { add() {}, remove() {} };
+    const classes = new Set();
+    this.classList = {
+      add: (value) => classes.add(value),
+      remove: (value) => classes.delete(value),
+      contains: (value) => classes.has(value)
+    };
   }
   addEventListener(name, callback) { this.listeners[name] = callback; }
-  dispatch(name) { return this.listeners[name](); }
+  dispatch(name, ...args) { return this.listeners[name](...args); }
   replaceChildren(...children) {
     this.children = children;
     this.value = children.length ? children[0].value : "";
   }
+  append(...children) { this.children.push(...children); }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name]; }
 }
 
 async function setup() {
@@ -27,6 +37,8 @@ async function setup() {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
+  element("playback-controls").hidden = true;
+  element("city-view").hidden = true;
   element("playback-speed").value = "1";
   const snapshots = [0, 1, 2].map((snapshot_sequence) =>
     ({ snapshot_sequence, sys_time: `time-${snapshot_sequence}` }));
@@ -34,12 +46,23 @@ async function setup() {
   const timers = new Map();
   let nextTimer = 0;
   const context = vm.createContext({
-    document: { getElementById: element, querySelector: element },
+    document: {
+      getElementById: element,
+      querySelector: element,
+      createElementNS: () => new Element()
+    },
     Phaser: { AUTO: 0, Scale: { RESIZE: 0, CENTER_BOTH: 0 }, Game: class {} },
-    Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     AbortController,
     fetch: async (url) => {
-      if (url === "/api/runs") return { ok: true, json: async () => [{ run_id: 0, run_name: "test" }] };
+      if (url === "/api/runs") {
+        return { ok: true, json: async () => [{
+          run_id: 0, run_name: "original", parent_snapshot: null
+        }, {
+          run_id: 1,
+          run_name: "branch",
+          parent_snapshot: { run_id: 0, snapshot_sequence: 1 }
+        }] };
+      }
       if (url.endsWith("/snapshots")) return { ok: true, json: async () => snapshots };
       const sequence = Number(url.match(/snapshots\/(\d+)\/state$/)[1]);
       if (deferred.has(sequence)) return deferred.get(sequence);
@@ -55,16 +78,14 @@ async function setup() {
   });
   const source = fs.readFileSync(path.join(__dirname, "..", "map-ui", "viewer.js"), "utf8");
   vm.runInContext(source, context);
-  vm.runInContext("sceneReady = true; renderSnapshot = state => rendered.push(state.sequence); updateLoadButton()", context);
+  vm.runInContext("sceneReady = true; renderSnapshot = state => rendered.push(state.sequence)", context);
   await new Promise(setImmediate);
   return { context, element, timers, deferred };
 }
 
 test("selection, seek, speed, playback and end of run", async () => {
   const { context, element, timers } = await setup();
-  const select = element("snapshot-select");
-  select.value = "1";
-  await element("load-snapshot").dispatch("click");
+  await context.startRecording(0, 1);
   assert.deepEqual([...context.rendered], [1]);
   assert.equal(element("playback-controls").hidden, false);
 
@@ -92,7 +113,7 @@ test("selection, seek, speed, playback and end of run", async () => {
 
 test("latest seek wins when requests finish out of order", async () => {
   const { context, element, deferred } = await setup();
-  await element("load-snapshot").dispatch("click");
+  await context.startRecording(0, 0);
   let resolveFirst;
   deferred.set(1, new Promise((resolve) => { resolveFirst = resolve; }));
   element("playback-seek").value = "1";
@@ -108,7 +129,7 @@ test("latest seek wins when requests finish out of order", async () => {
 
 test("pause cancels an in-flight playback frame", async () => {
   const { context, element, timers, deferred } = await setup();
-  await element("load-snapshot").dispatch("click");
+  await context.startRecording(0, 0);
   let resolveFrame;
   deferred.set(1, new Promise((resolve) => { resolveFrame = resolve; }));
   element("play-pause").dispatch("click");
@@ -125,8 +146,8 @@ test("pause cancels an in-flight playback frame", async () => {
 });
 
 test("failed seek reports the error and restores the current position", async () => {
-  const { element, deferred } = await setup();
-  await element("load-snapshot").dispatch("click");
+  const { context, element, deferred } = await setup();
+  await context.startRecording(0, 0);
   deferred.set(1, Promise.resolve({ ok: false, status: 500 }));
   element("playback-seek").value = "1";
   element("playback-seek").dispatch("input");
@@ -134,6 +155,51 @@ test("failed seek reports the error and restores the current position", async ()
   assert.match(element("recording-message").textContent, /Could not load snapshot.*500/);
   assert.equal(element("playback-seek").value, "0");
   assert.equal(element("play-pause").disabled, false);
+});
+
+test("DAG nodes select snapshots and switching back pauses playback", async () => {
+  const { context, element, timers } = await setup();
+  const graphNodes = element("run-dag-svg").children.filter((child) =>
+    child.getAttribute("class") === "run-dag-snapshot");
+  const runButtons = element("run-dag-svg").children.filter((child) =>
+    child.getAttribute("class")?.startsWith("run-dag-run"));
+  const branchEdges = element("run-dag-svg").children.filter((child) =>
+    child.getAttribute("class") === "run-dag-edge");
+  assert.equal(graphNodes.length, 6);
+  assert.equal(runButtons.length, 2);
+  assert.equal(branchEdges.length, 1);
+  await graphNodes[1].dispatch("click");
+  assert.deepEqual([...context.rendered], [1]);
+  assert.equal(element("run-dag").hidden, true);
+
+  element("play-pause").dispatch("click");
+  assert.equal(vm.runInContext("playing", context), true);
+  assert.equal(timers.size, 1);
+  element("dag-view-toggle").dispatch("click");
+  assert.equal(vm.runInContext("playing", context), false);
+  assert.equal(timers.size, 0);
+  assert.equal(element("run-dag").hidden, false);
+  assert.equal(element("playback-controls").hidden, true);
+
+  element("city-view").dispatch("click");
+  assert.equal(element("run-dag").hidden, true);
+  assert.equal(element("playback-controls").hidden, false);
+  assert.equal(vm.runInContext("playing", context), false);
+
+  element("dag-view-toggle").dispatch("click");
+  await runButtons[1].dispatch("click");
+  assert.equal(vm.runInContext("playbackRunId", context), "1");
+  assert.match(element("recording-message").textContent, /Run 1.*snapshot 0/);
+});
+
+test("failed DAG selection stays in graph view and restores prior selection state", async () => {
+  const { context, element, deferred } = await setup();
+  deferred.set(1, Promise.resolve({ ok: false, status: 500 }));
+  await context.startRecording(0, 1);
+  assert.equal(element("run-dag").hidden, false);
+  assert.equal(element("playback-controls").hidden, true);
+  assert.equal(vm.runInContext("playbackRunId", context), null);
+  assert.match(element("recording-message").textContent, /Could not load snapshot.*500/);
 });
 
 test("simulation wall-clock parsing is independent of host timezone", async () => {
