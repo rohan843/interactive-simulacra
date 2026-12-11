@@ -260,8 +260,9 @@ snapshot it forked from. Selecting a run opens its first snapshot, while
 selecting a snapshot opens that exact state. In city view, the user can play,
 pause, seek and choose 0.5×, 1×, 2× or 4× speed. Switching back to the DAG
 pauses playback, hides the navigation and layers panes, and disables seeking.
-The play control and seek rail are disabled in DAG view. The DAG can be panned
-by dragging and zoomed with the mouse wheel around the pointer.
+The play control and seek rail are disabled in DAG view. The DAG keeps fixed
+spacing between snapshots and grows to fit; it can be panned by dragging and
+zoomed with the mouse wheel around the pointer.
 At the end of a run, pressing Play reloads the first snapshot and resumes
 playback.
 Playback controls remain in a dedicated player bar above the status footer;

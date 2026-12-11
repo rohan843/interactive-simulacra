@@ -211,6 +211,43 @@ test("DAG nodes select snapshots and switching back pauses playback", async () =
   assert.match(element("recording-message").textContent, /Run 1.*snapshot 0/);
 });
 
+test("DAG keeps snapshots spaced across long, short, and empty runs", async () => {
+  const { context, element } = await setup();
+  vm.runInContext(`
+    recordingRuns = [
+      { run_id: 0, run_name: "long", parent_snapshot: null },
+      { run_id: 1, run_name: "branch", parent_snapshot: { run_id: 0, snapshot_sequence: 2 } },
+      { run_id: 2, run_name: "empty", parent_snapshot: null }
+    ];
+    const makeSnapshots = count => Array.from({ length: count }, (_, snapshot_sequence) =>
+      ({ snapshot_sequence, sys_time: "2025-01-01T10:00:00" }));
+    snapshotsByRun = new Map([
+      ["0", makeSnapshots(97)], ["1", makeSnapshots(2)], ["2", []]
+    ]);
+    renderRunDag();
+  `, context);
+
+  const svg = element("run-dag-svg");
+  const nodes = svg.children.filter((child) => child.getAttribute("class") === "run-dag-snapshot");
+  const circle = (index) => nodes[index].children[0];
+  assert.equal(Number(circle(1).getAttribute("cx")) - Number(circle(0).getAttribute("cx")), 64);
+  assert.equal(Number(circle(98).getAttribute("cx")) - Number(circle(97).getAttribute("cx")), 64);
+  assert.equal(Number(circle(97).getAttribute("cy")) - Number(circle(0).getAttribute("cy")), 84);
+  assert.ok(Number(svg.getAttribute("width")) > Number(circle(96).getAttribute("cx")) + 18);
+  assert.equal(svg.getAttribute("viewBox"), `0 0 ${svg.getAttribute("width")} ${svg.getAttribute("height")}`);
+  const edge = svg.children.find((child) => child.getAttribute("class") === "run-dag-edge");
+  assert.match(edge.getAttribute("d"), /^M 348 52 C 348 94, 220 94, 220 136$/);
+
+  vm.runInContext(`
+    dagZoom = 2;
+    snapshotsByRun = new Map([["0", []], ["1", makeSnapshots(1)], ["2", []]]);
+    renderRunDag();
+  `, context);
+  assert.equal(svg.getAttribute("width"), "1220");
+  assert.equal(svg.style.width, "2440px");
+  assert.equal(svg.children.filter((child) => child.getAttribute("class") === "run-dag-snapshot").length, 1);
+});
+
 test("DAG canvas drag pans both axes and suppresses accidental node clicks", async () => {
   const { element } = await setup();
   const scroll = element("run-dag-scroll");

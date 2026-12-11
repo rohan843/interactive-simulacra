@@ -921,7 +921,7 @@ details[open] > summary .tree-caret {
 
 #run-dag-svg {
   display: block;
-  width: min(100%, 1220px);
+  width: auto;
   height: auto;
   max-width: none;
   overflow: visible;
@@ -2047,10 +2047,6 @@ details[open] > summary .tree-caret {
     max-width: 48%;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .workbench.is-dag-selection #run-dag-svg {
-    width: 1220px;
   }
 
   .playback-bar {

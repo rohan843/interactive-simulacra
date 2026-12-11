@@ -590,16 +590,17 @@ function validateRunParents() {
 
 function renderRunDag() {
   const namespace = "http://www.w3.org/2000/svg";
-  const width = 1220;
   const firstNodeX = 220;
-  const rowGap = 70;
+  const nodeGap = 64;
+  const rowGap = 84;
   const maxSnapshots = Math.max(1, ...recordingRuns.map((run) =>
     snapshotsByRun.get(String(run.run_id)).length));
-  const nodeGap = maxSnapshots > 1 ? (width - firstNodeX - 40) / (maxSnapshots - 1) : 0;
-  const height = 52 + Math.max(1, recordingRuns.length) * rowGap;
+  const width = Math.max(1220, firstNodeX + (maxSnapshots - 1) * nodeGap + 40);
+  const height = 97 + Math.max(0, recordingRuns.length - 1) * rowGap;
   runDagSvg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   runDagSvg.setAttribute("width", String(width));
   runDagSvg.setAttribute("height", String(height));
+  runDagSvg.style.width = dagZoom === 1 ? "" : `${width * dagZoom}px`;
   runDagSvg.replaceChildren();
 
   const element = (name, attributes, text) => {
