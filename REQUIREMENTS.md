@@ -189,6 +189,7 @@ and database are implemented. The schema and relationships are documented in
 | DAT-18 | Insert the parent snapshot and child run before their branch record. Keep run creation consistent on failure so an intended branch is not left appearing to be an original run. | 🔜 |
 | DAT-19 | Design the one-time simulation-output ingestion workflow later, including map-bounds validation. The timestamp epoch mapping remains to be decided. | 🔜 |
 | DAT-20 | Provide DuckDB DDL for the recorded-state schema, using a timezone-free `TIMESTAMP` for simulation time and constraints for keys, references, non-negative coordinates, note placement and parent-run ordering. | ✅ |
+| DAT-21 | Keep deterministic, clearly synthetic test data in the local Git-ignored DuckDB: three runs with 15 snapshots each at fixed three-hour intervals; one run branches from another and one is independent. Run 0 starts from the current UI snapshot on Feb 13, making Feb 14 (Valentine's Day) the second calendar day. | ✅ |
 
 ### 3.3 Map and asset files
 
